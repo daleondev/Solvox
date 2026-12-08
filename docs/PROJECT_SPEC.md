@@ -16,23 +16,23 @@ Development of a standalone desktop 3D scanning and reverse-engineering station 
 ### 2.1 System Topology
 
 ```text
-                  +----------------------------------------------------+
-                  |         Custom 4-Layer Carrier PCB (12 V DC)       |
-                  |                                                    |
-                  |  +----------------------+   PCIE0 (x4)  +-------+  |
-                  |  | Jetson Nano (P3448)  +-------------->| M.2   |  |
-                  |  | 4 GB Shared RAM      |               | NVMe  |  |
-                  |  | 128 Maxwell CUDA     |   USB 3.0     +-------+  |
-                  |  | Yocto Linux (R32.7)  +--------------> RealSense |
-                  |  +----------+-----------+                  D415    |
-                  |             | SPI0 (Master, 1.8V<->3.3V) + IRQ GPIO|
-                  |             v                                      |
-                  |  +----------------------+   STEP/DIR/UART          |
-                  |  | STM32G431 (170 MHz)  +--------------> 2x TMC2209|
-                  |  | FreeRTOS C++20       +--------------> Encoder   |
-                  |  | (SPI Slave DMA, UI)  +--------------> LED-PWM   |
-                  |  +----------------------+   I2C/GPIO   > OLED/Dial |
-                  +----------------------------------------------------+
++--------------------------------------------------------------------------------+
+|                    Custom 4-Layer Carrier PCB (12 V DC)                        |
+|                                                                                |
+|                            +----------------------+   PCIE0 (x4)  +-------+    |
+|                            | Jetson Nano (P3448)  +-------------->| M.2   |    |
+|  +------------------+      | 4 GB Shared RAM      |               | NVMe  |    |
+|  | USB-C Debug Port |UART2 | 128 Maxwell CUDA     |   USB 3.0     +-------+    |
+|  | (Dual USB-UART)  |<---->| Yocto Linux (R32.7)  +--------------> RealSense   |
+|  +--------+---------+      +----------+-----------+                  D415      |
+|           |                           | SPI0 (Master, 1.8V<->3.3V) + IRQ GPIO  |
+|           | Debug CLI                 v                                        |
+|           | UART           +----------------------+   STEP/DIR/UART            |
+|           +<-------------->| STM32G431 (170 MHz)  +--------------> 2x TMC2209  |
+|                            | FreeRTOS C++20       +--------------> Encoder     |
+|                            | (SPI Slave DMA, UI)  +--------------> LED-PWM     |
+|                            +----------------------+   I2C/GPIO   > OLED/Dial   |
++--------------------------------------------------------------------------------+
 ```
 
 ### 2.2 Hardware Components & Hard Constraints
@@ -51,12 +51,16 @@ Development of a standalone desktop 3D scanning and reverse-engineering station 
   * **Power Sequencing & Board Management:** A dedicated **hardware power sequencer** enforces strict *NVIDIA Jetson Nano Product Design Guide* rail timing (`POWER_EN`, `SYS_RESET*`, `CARRIER_PWR_ON`, `MOD_SLEEP*`, back-powering protection so carrier rails including M.2 3.3 V only enable after `CARRIER_PWR_ON`). The always-on STM32G431 handles the physical power button and clean-shutdown handshake with the Jetson before de-asserting power.
   * **M.2 Key-M Slot:** Routed to `PCIE0` (4 Lanes Gen2, $85\,\Omega$ differential impedance, 100 nF AC coupling capacitors on `TX0..3`).
   * **Flashing & Recovery:** USB port on `USB0` (Device Mode) + `FORCE_RECOVERY*` button (`FC_REC`) for flashing the QSPI NOR flash.
+  * **Dual-Channel USB-C Debug Console:**
+    * Dedicated USB 2.0 Type-C receptacle (`5.1 kΩ` pulldowns on `CC1`/`CC2`, ESD protection e.g. `USBLC6-2SC6`), powered strictly from USB `VBUS` (isolated from the carrier 5 V / 12 V rails so host serial terminals stay alive across VoxelBench power cycles and capture full U-Boot logs).
+    * Dual-channel USB-to-UART bridge (e.g., `CP2105` or `CH342F`) exposing two simultaneous host serial ports: Channel 0 -> Jetson Nano `UART2` console (SO-DIMM pins 236 `TXD` / 238 `RXD` for U-Boot & Linux) and Channel 1 -> STM32G431 Debug CLI UART (separate from the TMC2209 single-wire UART), allowing instant switching or side-by-side live logging.
+    * Unidirectional dual-supply `Ioff`-protected level shifters (`2x TXU0202` or `SN74AXC2T245`) on both UART links—Jetson side (`1.8 V` gated by `CARRIER_PWR_ON` <-> USB-UART `3.3 V`) and STM32 side (always-on `3.3 V` <-> USB-UART `3.3 V`)—to guarantee zero back-powering when powered down.
   * **Jetson ↔ STM32 SPI Bus:** `SPI0` (`SCLK`, `MOSI`, `MISO`, `CS0`) + dedicated `DATA_READY` IRQ GPIO (`STM32 -> Jetson`) requires **3 Jetson→STM32 channels** (`SCLK`, `MOSI`, `CS0`) and **2 STM32→Jetson channels** (`MISO`, `DATA_READY`), routed through a **`TXU0304` (3+1) + a 1-channel unidirectional level shifter (e.g., `SN74AXC1T45` / `TXU0101`)** (1.8 V ↔ 3.3 V; strictly unidirectional, never auto-bidirectional `TXB0104`).
   * **Motion & Peripherals:** 2x `TMC2209` (Axis 1: turntable, Axis 2: camera tilt arm; configured via Single-Wire UART, with `STEP` pulses generated by STM32 hardware timers using PWM/DMA bursts rather than per-step CPU interrupts), a **physical hardware E-stop switch cutting TMC2209 motor enable (`EN`) directly in hardware** (SPI `EMERGENCY_STOP` is secondary software protection), limit switches, turntable magnetic/quadrature encoder (tilt axis tracked via homing + step counting unless a second encoder is fitted), PWM MOSFET for diffuse LED lighting, and I2C OLED + rotary encoder / UI buttons.
 
 ## 3. Software Domains & Architectural Boundaries
 
-The project consists of **2 target firmware projects** (`firmware/stm32/` and `firmware/jetson/`, organized into 4 software domains) plus 1 shared protocol contract (`shared/protocol/`). Agents may only cross domain boundaries through the defined interface contracts.
+The project consists of **2 target firmware projects** (`firmware/stm32/` and `firmware/jetson/`, organized into 4 software domains) plus 1 shared protocol contract (`firmware/shared/protocol/`). Agents may only cross domain boundaries through the defined interface contracts.
 
 ### Domain A: STM32G431 Firmware (`firmware/stm32/`)
 
@@ -64,14 +68,15 @@ The project consists of **2 target firmware projects** (`firmware/stm32/` and `f
 * **Hard Embedded Rules:**
   * **Hardware Budget:** **128 KB Flash, 32 KB SRAM** (`STM32G431CBT6`/`CBU6`), including per-task static FreeRTOS stacks.
   * **Compiler Flags:** `-std=c++20 -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wdouble-promotion -Werror`.
-  * **No Dynamic Memory Allocation (Unconditional):** Zero heap allocation anywhere in `firmware/stm32/` or `shared/protocol/` (no `new`, `malloc`, `pvPortMalloc`, `std::vector`, `std::string`, `std::function`, etc., even during initialization). Use static FreeRTOS primitives (`xTaskCreateStatic`, `xQueueCreateStatic`), `etl::` (Embedded Template Library), or fixed-size static buffers.
+  * **No Dynamic Memory Allocation (Unconditional):** Zero heap allocation anywhere in `firmware/stm32/` or `firmware/shared/protocol/` (no `new`, `malloc`, `pvPortMalloc`, `std::vector`, `std::string`, `std::function`, etc., even during initialization). Use static FreeRTOS primitives (`xTaskCreateStatic`, `xQueueCreateStatic`), `etl::` (Embedded Template Library), or fixed-size static buffers.
   * **ISR Safety & Concurrency:** No blocking calls, no I/O, and no non-`FromISR` FreeRTOS calls in ISRs. Respect `configMAX_SYSCALL_INTERRUPT_PRIORITY` when calling `*FromISR()` APIs; use `std::atomic` / lock-free SPSC ring buffers or FreeRTOS task notifications/queues for ISR ↔ task synchronization; reserve `volatile` strictly for MMIO hardware registers.
   * **Safety:** Physical E-stop cuts TMC2209 `EN` directly in hardware (SPI `EMERGENCY_STOP` is secondary software protection); hardware watchdog + periodic heartbeat/keepalive timeout (host loss -> immediate controlled motor stop), limit switch monitoring, and `configCHECK_FOR_STACK_OVERFLOW` enabled.
-* **Dual-Target Architecture:** Strict separation into `firmware/stm32/src/app/` (platform- and RTOS-independent C++20 logic: motion planner, S-curve profile, protocol parser, state machine), `firmware/stm32/src/osal/` (FreeRTOS OS abstraction layer: static tasks, queues, timers, synchronization), and `firmware/stm32/src/hal/` (STM32G4 register/LL drivers, SPI Slave DMA, timer PWM/DMA steppers, ISRs & startup).
+* **Dual-Target Architecture:** Strict separation into `firmware/stm32/src/app/` (platform- and RTOS-independent C++20 logic: motion planner, S-curve profile, protocol parser, state machine), `firmware/stm32/src/osal/` (FreeRTOS OS abstraction layer: static tasks including the low-priority Debug CLI task, queues, timers, synchronization), and `firmware/stm32/src/hal/` (STM32G4 register/LL drivers, SPI Slave DMA, debug UART static DMA ring buffer, timer PWM/DMA steppers, ISRs & startup).
 * **Features:**
   * S-curve motion profiles for 2 axes with hardware timer PWM/DMA burst `STEP` generation.
   * Deterministic stop-and-go sequence including configurable settling time (`settle_ms`).
   * Homing sequence, turntable magnetic/quadrature encoder readout (tilt axis tracked via homing + step counting unless a second encoder is fitted), LED brightness control, local status UI (OLED + rotary encoder/buttons), and always-on power-button / clean-shutdown coordination with the Jetson.
+  * Lightweight Debug CLI over the dedicated debug UART using a static DMA ring buffer in `src/hal/` and a low-priority static FreeRTOS task in `src/osal/` (zero heap allocation, never blocking motion timers or SPI Slave DMA).
 
 ### Domain B: Jetson CUDA Compute Library (`firmware/jetson/cuda_core/`)
 
@@ -111,12 +116,12 @@ The project consists of **2 target firmware projects** (`firmware/stm32/` and `f
 
 ## 4. Interface Contracts
 
-### 4.1 Communication Protocol: Jetson <-> STM32 (`shared/protocol/`)
+### 4.1 Communication Protocol: Jetson <-> STM32 (`firmware/shared/protocol/`)
 
 * **Transport:** Full-duplex **SPI** (`SPI0` / `/dev/spidev0.0`: Jetson Nano = Master @ 1.8 V, STM32G431 = DMA Slave @ 3.3 V via `TXU0304` + 1-channel unidirectional level shifter) + dedicated **`DATA_READY` IRQ GPIO** (`STM32 -> Jetson`, monitored via **`libgpiod` v1 API**) to signal asynchronous events (`MOTION_READY`, UI buttons, faults, shutdown requests) without continuous polling.
 * **Next-Transfer SPI Slave Reply Semantics:** Because the STM32 operates as a DMA SPI Slave, its reply to a master command or asynchronous event is preloaded into the TX DMA buffer and clocked out on the **next** master SPI transfer (initiated when `DATA_READY` asserts or via a follow-up transfer).
 * **Framing & Wire Format:** CS-framed **fixed-size binary SPI DMA frames** (e.g., 64 B MTU; no COBS required) with **CRC-16-CCITT** checksum, sequence number, explicit `ACK`/`NACK`, **little-endian** wire encoding, and explicit byte-level serialization/deserialization (never cast raw byte buffers to `#pragma pack` structs).
-* **Header-Only Definition:** Shared C++20 header in `shared/protocol/messages.hpp` (used by both Jetson and STM32, 100% host-testable).
+* **Header-Only Definition:** Shared C++20 header in `firmware/shared/protocol/messages.hpp` (used by both Jetson and STM32, 100% host-testable).
 * **Core Messages:**
   * Jetson -> STM32: `PROTOCOL_VERSION` handshake, `PING` / periodic heartbeat-keepalive (for STM32 host-loss timeout), `HOME_ALL`, `MOVE_TO(turntable_mdeg, tilt_mdeg, settle_ms)`, `SET_LED(pwm_0_1000)`, `EMERGENCY_STOP` (software secondary protection), `GET_STATUS`, scan progress/status display updates (for STM32 OLED), clean-shutdown acknowledgement.
   * STM32 -> Jetson: `PROTOCOL_VERSION` reply, `ACK`, `NACK(error_code)`, `MOTION_READY(actual_turntable_mdeg, actual_tilt_mdeg)`, `STATUS(state, fault_flags, temp_c)`, UI button events, clean-shutdown request.
@@ -145,13 +150,13 @@ voxelbench/
 │   ├── PROJECT_SPEC.md            # This document
 │   └── protocol_spec.md           # Detailed bit/byte spec of the Jetson <-> STM32 SPI protocol
 ├── hardware/                      # KiCad project (4-layer carrier PCB, BOM, Gerber, power-sequencing notes)
-├── shared/
-│   └── protocol/                  # Header-only fixed-size SPI frames + CRC-16-CCITT + message structs
 └── firmware/
+    ├── shared/
+    │   └── protocol/              # Header-only fixed-size SPI frames + CRC-16-CCITT + message structs
     ├── stm32/                     # Target 1: STM32G431 FreeRTOS C++20 (static allocation)
     │   ├── src/app/               # Host-testable logic (motion, state machine, parser; no HAL/OSAL/FreeRTOS)
     │   ├── src/osal/              # FreeRTOS abstraction layer (static tasks, queues, timers, sync)
-    │   ├── src/hal/               # STM32G4 LL drivers (SPI slave DMA, TIM PWM/DMA, TMC2209, OLED), ISRs & startup
+    │   ├── src/hal/               # STM32G4 LL drivers (SPI slave DMA, debug UART DMA, TIM PWM/DMA, TMC2209, OLED), ISRs & startup
     │   └── tests/                 # GoogleTest + GoogleMock host unit tests
     └── jetson/                    # Target 2: NVIDIA Jetson Nano software & Yocto BSP
         ├── cuda_core/             # CUDA 10.2 library (nvcc + GCC 8, sm_53, session C-ABI, CPU reference tests)
@@ -165,7 +170,7 @@ voxelbench/
 
 Every code change made by agents must be automatically verifiable without physical hardware using the root `CMakePresets.json` (plus Dockerized CUDA compile gate and Yocto parse checks where applicable):
 
-1. **`shared/protocol` & `firmware/stm32/src/app`:** 100% natively compilable on the host (`cmake --build --preset stm32-host-test && ctest --preset stm32-host-test --output-on-failure`) with GoogleTest (fuzzing for fixed-size SPI frames/CRC-16, next-transfer reply semantics, kinematics/ramp tests, fault/heartbeat-timeout/shutdown scenarios).
+1. **`firmware/shared/protocol` & `firmware/stm32/src/app`:** 100% natively compilable on the host (`cmake --build --preset stm32-host-test && ctest --preset stm32-host-test --output-on-failure`) with GoogleTest (fuzzing for fixed-size SPI frames/CRC-16, next-transfer reply semantics, kinematics/ramp tests, fault/heartbeat-timeout/shutdown scenarios).
 2. **`firmware/stm32` Cross-Compile:** After every `firmware/stm32` edit, `cmake --build --preset stm32-debug` must succeed cleanly (`-Werror`, verify 128 KB Flash / 32 KB SRAM budget).
 3. **`firmware/jetson/cuda_core` & `firmware/jetson/scanner_app` (3-Tier CUDA Verification Strategy):**
    * **Tier 1 (Host automated):** CPU reference implementation compiled and verified on any developer host via `cmake --build --preset jetson-host-test && ctest --preset jetson-host-test --output-on-failure` (synthetic depth images, background/turntable cropping, TSDF/ICP/CAD-alignment/base-closure math, memory-pool limit checks, and `ICamera`/`IMotionController` mocks).
@@ -178,7 +183,7 @@ Every code change made by agents must be automatically verifiable without physic
 
 * **Milestone 1 – Foundation, Protocol & Parallel Jetson Boot Bring-Up:**
   * Repo setup, DevContainer, `CMakePresets.json`, `.github/copilot-instructions.md`.
-  * Specification & implementation of `shared/protocol` including full host tests.
+  * Specification & implementation of `firmware/shared/protocol` including full host tests.
   * **In parallel:** Start Jetson QSPI U-Boot → M.2 NVMe boot bring-up on DevKit/adapter (with USB SSD boot as fallback) to de-risk bootloader and NVMe boot early.
 * **Milestone 2 – STM32 Firmware (Host-Simulated & on Nucleo-G431RB):**
   * S-curve motion planner, hardware timer PWM/DMA burst `STEP` generation, stop-and-go state machine, TMC2209 UART driver, heartbeat/safety watchdog, power-button & clean-shutdown coordination.
@@ -187,6 +192,6 @@ Every code change made by agents must be automatically verifiable without physic
 * **Milestone 4 – CUDA Pipeline, Extrinsic Calibration & Scanner App:**
   * Temporal filtering, background/turntable volume cropping, Voxel Hashing TSDF, **camera-to-turntable extrinsic calibration model** (in `scanner_app`), encoder-assisted GPU-ICP, Marching Cubes + watertight base closure, CAD-to-scan alignment + deviation heatmap, STL/OBJ/PLY export.
 * **Milestone 5 – Custom 4-Layer Carrier PCB (KiCad):**
-  * Schematic (dedicated hardware power sequencer + always-on STM32 power-button/clean-shutdown, 12 V -> 5 V/3.3 V, M.2 Key-M, USB 3.0, USB0 recovery, `TXU0304` + 1-channel unidirectional level shifter, `NRST`/`BOOT0` STM32 update lines, hardware E-stop on TMC2209 `EN`, STM32G431 + 2x TMC2209), impedance-controlled layout, bring-up & machine/pinmux/DTS adaptation (`PCIE0` x4, `SPI0`).
+  * Schematic (dedicated hardware power sequencer + always-on STM32 power-button/clean-shutdown, 12 V -> 5 V/3.3 V, M.2 Key-M, USB 3.0, USB0 recovery, dual-UART USB-C debug console with `Ioff`-protected level shifters, `TXU0304` + 1-channel unidirectional level shifter, `NRST`/`BOOT0` STM32 update lines, hardware E-stop on TMC2209 `EN`, STM32G431 + 2x TMC2209), impedance-controlled layout, bring-up & machine/pinmux/DTS adaptation (`PCIE0` x4, `SPI0`).
 * **Milestone 6 – Full-System Integration & Accuracy Validation:**
   * End-to-end system integration, reference-artifact accuracy measurement (**v1 Precision Mode:** ≤ 20 cm at 0.3–0.5 mm; **Extended Mode:** up to ~45 cm at ~1.0 mm), and Tier 3 on-device system-wide 4 GB RAM verification.
