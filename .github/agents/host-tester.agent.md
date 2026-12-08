@@ -18,7 +18,7 @@ Your goal is maximum test coverage on the host—completely without physical har
 
 ## Test Focus Areas
 1. **`shared/protocol/`:** COBS encoding/decoding, CRC-16-CCITT error detection, corrupted/truncated packets, sequence number rollover.
-2. **`firmware/src/app/`:** S-curve kinematics, stop-and-go state machine, settling time (`settle_ms`), limit switch triggers, watchdog/timeout emergency stop (using mocks for `src/hal/`).
+2. **`firmware/src/app/`:** S-curve kinematics, stop-and-go state machine, settling time (`settle_ms`), limit switch triggers, watchdog/timeout emergency stop (using mocks for `src/hal/` and `src/osal/`).
 3. **`host/cuda_core/` & `host/scanner_app/`:** Synthetic depth images (e.g., ideal cube/cylinder + noise), memory limit checks, mock tests for `ICamera` and `IMotionController`.
 
 ## Workflow

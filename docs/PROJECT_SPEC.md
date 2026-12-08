@@ -27,7 +27,7 @@ Development of a standalone desktop 3D scanning and reverse-engineering station 
                   |             v                                      |
                   |  +----------------------+   STEP/DIR/UART          |
                   |  | STM32G431 (170 MHz)  +--------------> 2x TMC2209|
-                  |  | Bare-Metal C++20     +--------------> Encoder   |
+                  |  | FreeRTOS C++20       +--------------> Encoder   |
                   |  | (Motion, Sync, UI)   +--------------> LED-PWM   |
                   |  +----------------------+   I2C/GPIO   > OLED/Dial |
                   +----------------------------------------------------+
@@ -56,14 +56,14 @@ The project consists of **4 clearly separated software domains** in a monorepo. 
 
 ### Domain A: STM32G431 Firmware (`firmware/`)
 
-* **OS:** Bare-Metal C++20 (event-driven state machine + hardware timer ISRs). No RTOS.
+* **OS:** **FreeRTOS** + C++20 (static task allocation only: `configSUPPORT_STATIC_ALLOCATION = 1`, `configSUPPORT_DYNAMIC_ALLOCATION = 0`) + hardware timer ISRs for deterministic `STEP` pulsing.
 * **Hard Embedded Rules:**
-  * **Hardware Budget:** **128 KB Flash, 32 KB SRAM** (`STM32G431CBT6`/`CBU6`).
+  * **Hardware Budget:** **128 KB Flash, 32 KB SRAM** (`STM32G431CBT6`/`CBU6`), including per-task static FreeRTOS stacks.
   * **Compiler Flags:** `-std=c++20 -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wdouble-promotion -Werror`.
-  * **No Dynamic Memory Allocation (Unconditional):** Zero heap allocation anywhere in `firmware/` or `shared/protocol/` (no `new`, `malloc`, `std::vector`, `std::string`, `std::function`, etc., even during initialization). Use `etl::` (Embedded Template Library) or fixed-size static buffers.
-  * **ISR Safety & Concurrency:** No blocking calls, no I/O in ISRs. Use `std::atomic` and lock-free SPSC ring buffers for ISR ↔ main-loop synchronization; reserve `volatile` strictly for MMIO hardware registers.
-  * **Safety:** Hardware watchdog + communication timeout (host loss -> immediate controlled motor stop), limit switch monitoring.
-* **Dual-Target Architecture:** Strict separation into `firmware/src/app/` (platform-independent C++20 logic: motion planner, S-curve profile, protocol parser, state machine) and `firmware/src/hal/` (STM32 register/LL drivers).
+  * **No Dynamic Memory Allocation (Unconditional):** Zero heap allocation anywhere in `firmware/` or `shared/protocol/` (no `new`, `malloc`, `pvPortMalloc`, `std::vector`, `std::string`, `std::function`, etc., even during initialization). Use static FreeRTOS primitives (`xTaskCreateStatic`, `xQueueCreateStatic`), `etl::` (Embedded Template Library), or fixed-size static buffers.
+  * **ISR Safety & Concurrency:** No blocking calls, no I/O, and no non-`FromISR` FreeRTOS calls in ISRs. Respect `configMAX_SYSCALL_INTERRUPT_PRIORITY` when calling `*FromISR()` APIs; use `std::atomic` / lock-free SPSC ring buffers or FreeRTOS task notifications/queues for ISR ↔ task synchronization; reserve `volatile` strictly for MMIO hardware registers.
+  * **Safety:** Hardware watchdog + communication timeout (host loss -> immediate controlled motor stop), limit switch monitoring, and `configCHECK_FOR_STACK_OVERFLOW` enabled.
+* **Dual-Target Architecture:** Strict separation into `firmware/src/app/` (platform- and RTOS-independent C++20 logic: motion planner, S-curve profile, protocol parser, state machine), `firmware/src/osal/` (FreeRTOS OS abstraction layer: static tasks, queues, timers, synchronization), and `firmware/src/hal/` (STM32G4 register/LL drivers, ISRs & startup).
 * **Features:**
   * S-curve motion profiles for 2 axes.
   * Deterministic stop-and-go sequence including configurable settling time (`settle_ms`).
@@ -132,9 +132,10 @@ voxelbench/
 ├── hardware/                      # KiCad project (4-layer carrier PCB, BOM, Gerber, power-sequencing notes)
 ├── shared/
 │   └── protocol/                  # Header-only COBS + CRC16 + message structs (Host + STM32)
-├── firmware/                      # STM32G431 Bare-Metal C++20
-│   ├── src/app/                   # Host-testable logic (motion, state machine, parser)
-│   ├── src/hal/                   # STM32G4 LL drivers & startup
+├── firmware/                      # STM32G431 FreeRTOS C++20 (static allocation)
+│   ├── src/app/                   # Host-testable logic (motion, state machine, parser; no HAL/OSAL/FreeRTOS)
+│   ├── src/osal/                  # FreeRTOS abstraction layer (static tasks, queues, timers, sync)
+│   ├── src/hal/                   # STM32G4 LL drivers, ISRs & startup
 │   └── tests/                     # GoogleTest + GoogleMock unit tests
 ├── host/
 │   ├── cuda_core/                 # CUDA 10.2 library (nvcc + GCC 8, C-ABI, CPU fallback tests)
