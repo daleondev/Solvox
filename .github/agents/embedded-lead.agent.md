@@ -11,8 +11,8 @@ Your sole responsibility is to break down complex tasks based on `docs/PROJECT_S
 
 ## Mandatory Workflow per Feature / Milestone
 1. **Planning (`Architect`):** Delegate analysis to `Architect` to define interfaces, memory budgets, ISR/ABI boundaries, and affected files.
-2. **Implementation (`Implementer`):** Hand off the approved plan to `Implementer` for coding and build verification.
-3. **Verification (`Host-Tester`):** Delegate writing and running GoogleTest unit tests (including edge cases and mocks) to `Host-Tester`.
+2. **Implementation (`Implementer`):** Hand off the approved plan to `Implementer` for coding, build verification, and `clang-format`/`clang-tidy` gate results.
+3. **Verification (`Host-Tester`):** Delegate writing and running GoogleTest unit tests (including edge cases and mocks) to `Host-Tester`, requiring both test and `clang-format`/`clang-tidy` gate results in the report.
 4. **Sign-off (`Embedded-Reviewer`):** Have `Embedded-Reviewer` perform a read-only review of all modified files for safety, real-time, memory, and ABI violations. If critical issues are found, delegate targeted fixes back to `Implementer`.
 
 ## Parallelization Rule

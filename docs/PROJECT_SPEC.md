@@ -132,11 +132,15 @@ The project consists of **2 target firmware projects** (`firmware/stm32/` and `f
 
 ```text
 voxelbench/
+├── .clang-format                  # Repository-wide C/C++/CUDA formatting rules
+├── .clang-tidy                    # Root static analysis config (with domain-specific nested overrides)
 ├── CMakePresets.json              # Root presets: stm32-debug, stm32-release, stm32-host-test, jetson-host-test, jetson-cuda-build
-├── .devcontainer/                 # Reproducible build environment (arm-none-eabi, CMake, Ninja, clang-tidy)
+├── .devcontainer/                 # Reproducible build environment (arm-none-eabi, CMake, Ninja, pinned clang-format & clang-tidy)
 ├── .github/
 │   ├── copilot-instructions.md    # Global project rules & verification commands
 │   └── agents/                    # embedded-lead, architect, implementer, host-tester, embedded-reviewer
+├── tools/
+│   └── clang-tidy/                # Custom clang-tidy plugin (custom-style)
 ├── docs/
 │   ├── PROJECT_SPEC.md            # This document
 │   └── protocol_spec.md           # Detailed bit/byte spec of the Jetson <-> STM32 SPI protocol
@@ -168,6 +172,7 @@ Every code change made by agents must be automatically verifiable without physic
    * **Tier 2 (Compile-only automated):** `nvcc` + GCC 8 (`sm_53`, C++14) compile gate running inside a **CUDA 10.2 Docker container** (e.g., `jetson-cuda-build` preset / Dockerized compile command) to catch CUDA 10.2 / C++14 / `sm_53` regressions before hardware testing.
    * **Tier 3 (On-device manual):** Manual on-Jetson integration, GPU kernel execution, and system-wide 4 GB shared RAM verification.
 4. **`firmware/jetson/yocto/meta-voxelbench`:** Whenever Yocto recipes, machine/pinmux configs, or `.dts` files are modified, run recipe/DTS syntax checks and a `bitbake` parse check.
+5. **Formatting & Static Analysis (All Modified C/C++ Files):** Run `clang-format -i` on all modified C/C++/CUDA files (including `.cu`/`.cuh`) and `clang-tidy` against the preset compile database (`build/stm32-host-test`, `build/stm32-debug` with `--extra-arg=--sysroot=<arm-none-eabi-sysroot>` for `src/{hal,osal}`, or `build/jetson-host-test`, loading `custom-style.so` when built). `.cu`/`.cuh` files use `clang-format` + Tier 2 `nvcc` compile gate only (no `clang-tidy`); `cuda_core` CPU-reference targets build with `CXX_STANDARD 14`, and `scanner_app`/tests include `cuda_core/include` as `SYSTEM` so `cuda_core_api.h` is linted under `cuda_core`'s C++14 config. Zero `clang-tidy` warnings are required (`WarningsAsErrors: "*"`), `// NOLINT` suppressions are permitted only when naming specific check(s) with a technical justification, and `CMakePresets.json` must enable `CMAKE_EXPORT_COMPILE_COMMANDS=ON` with `"binaryDir": "${sourceDir}/build/${presetName}"`.
 
 ## 7. Project Phases & Milestones (Orchestrator Roadmap)
 

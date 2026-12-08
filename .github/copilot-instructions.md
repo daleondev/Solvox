@@ -37,3 +37,13 @@ Run the appropriate checks from the repository root (`CMakePresets.json`) after 
   - **Tier 2 (Compile-only automated — CUDA 10.2 Docker container):** Run the `nvcc` + GCC 8 (`sm_53`, C++14) compile gate (e.g., `jetson-cuda-build` preset / Dockerized compile command) whenever `.cu` files or CUDA headers change.
   - **Tier 3 (On-device manual):** Manual on-Jetson integration, kernel execution, and system-wide 4 GB shared RAM verification.
 - **Yocto (`firmware/jetson/yocto/`):** Run recipe/DTS syntax checks and a `bitbake` parse check whenever modifying recipes, machine/pinmux configs, or `.dts` files.
+- **Formatting & Static Analysis (All Modified C/C++ Files):**
+  - Format all modified C/C++/CUDA files (including `.cu`/`.cuh`):
+    ```bash
+    clang-format -i <modified_files>
+    ```
+  - Run `clang-tidy` against the matching preset compile database (pass `--load=build/<preset>/tools/clang-tidy/custom-style.so` when the custom plugin is built):
+    - STM32 / Protocol: `clang-tidy -p build/stm32-host-test <modified_stm32_or_protocol_files>` (use `-p build/stm32-debug --extra-arg=--sysroot=<arm-none-eabi-sysroot>` for `firmware/stm32/src/{hal,osal}`)
+    - Jetson / CUDA: `clang-tidy -p build/jetson-host-test <modified_jetson_files>` (`.cu`/`.cuh` files use `clang-format` + Tier 2 `nvcc` compile gate only—no `clang-tidy`; `cuda_core` CPU-reference targets build with `CXX_STANDARD 14`, and `scanner_app`/tests include `cuda_core/include` as `SYSTEM` so `cuda_core_api.h` is linted under `cuda_core`'s C++14 config)
+  - Zero `clang-tidy` warnings are required (`WarningsAsErrors: "*"`). `// NOLINT` (as well as `NOLINTNEXTLINE` / `NOLINTBEGIN`) is forbidden unless it names the specific check(s) and includes a brief technical justification.
+  - `CMakePresets.json` host presets (`stm32-host-test`, `jetson-host-test`) and `stm32-debug` must set `CMAKE_EXPORT_COMPILE_COMMANDS=ON` and `"binaryDir": "${sourceDir}/build/${presetName}"`.
