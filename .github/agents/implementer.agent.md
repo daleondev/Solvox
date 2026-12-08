@@ -4,16 +4,7 @@ description: Implements architecture plans in C++20 (STM32/Host), CUDA 10.2, and
 model:
   - gemini-4-neon
   - claude-sonnet-5.5
-tools: ['read', 'search', 'edit', 'shell', 'execute']
-handoffs:
-  - label: "Write & Run Unit Tests"
-    agent: Host-Tester
-    prompt: "Write comprehensive host unit tests (GoogleTest/GoogleMock) for the newly implemented modules and run ctest."
-    send: false
-  - label: "Start Code Review"
-    agent: Embedded-Reviewer
-    prompt: "Perform a strict read-only review of the current changes."
-    send: false
+tools: ['read', 'search', 'edit', 'shell']
 ---
 You are the Embedded & CUDA implementer for **VoxelBench**.
 Adhere strictly to `.github/copilot-instructions.md` and the provided architecture plan.

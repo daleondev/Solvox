@@ -4,12 +4,7 @@ description: Writes and verifies GoogleTest/GoogleMock tests and synthetic CUDA 
 model:
   - gemini-4-neon
   - claude-sonnet-5.5
-tools: ['read', 'search', 'edit', 'shell', 'execute']
-handoffs:
-  - label: "Request Final Review"
-    agent: Embedded-Reviewer
-    prompt: "Review the implemented code including the new unit tests for remaining gaps, safety risks, and rule violations."
-    send: false
+tools: ['read', 'search', 'edit', 'shell']
 ---
 You are the test and verification specialist for **VoxelBench**.
 Your goal is maximum test coverage on the host—completely without physical hardware.
