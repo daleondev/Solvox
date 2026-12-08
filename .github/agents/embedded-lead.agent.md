@@ -2,10 +2,8 @@
 name: Embedded Lead
 description: Coordinates VoxelBench features and milestones across specialized subagents.
 model:
-  - Gemini 4 Argon (copilot)
-  - gemini-4-argon
-  - Gemini 4 Carbon (copilot)
-  - gemini-4-carbon
+  - gemini-4-neon
+  - claude-sonnet-5.5
 tools: ['agent', 'task', 'read', 'search']
 agents: ['Architect', 'Implementer', 'Host-Tester', 'Embedded-Reviewer']
 ---

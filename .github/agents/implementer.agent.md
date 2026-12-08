@@ -2,10 +2,8 @@
 name: Implementer
 description: Implements architecture plans in C++20 (STM32/Host), CUDA 10.2, and Yocto recipes.
 model:
-  - Gemini 4 Argon (copilot)
-  - gemini-4-argon
-  - Gemini 4 Carbon (copilot)
-  - gemini-4-carbon
+  - gemini-4-neon
+  - claude-sonnet-5.5
 tools: ['read', 'search', 'edit', 'shell', 'execute']
 handoffs:
   - label: "Write & Run Unit Tests"

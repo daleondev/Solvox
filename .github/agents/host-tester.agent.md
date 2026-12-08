@@ -2,10 +2,8 @@
 name: Host-Tester
 description: Writes and verifies GoogleTest/GoogleMock tests and synthetic CUDA tests on the host.
 model:
-  - Gemini 4 Hydrogen (copilot)
-  - gemini-4-hydrogen
-  - Gemini 4 Argon (copilot)
-  - gemini-4-argon
+  - gemini-4-neon
+  - claude-sonnet-5.5
 tools: ['read', 'search', 'edit', 'shell', 'execute']
 handoffs:
   - label: "Request Final Review"

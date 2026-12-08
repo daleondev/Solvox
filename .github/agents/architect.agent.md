@@ -2,10 +2,8 @@
 name: Architect
 description: Designs Embedded C++, CUDA ABI, protocol, and PCB interfaces (Read-Only).
 model:
-  - Gemini 4 Carbon (copilot)
+  - claude-opus-5.5
   - gemini-4-carbon
-  - Gemini 4 Argon (copilot)
-  - gemini-4-argon
 tools: ['read', 'search']
 handoffs:
   - label: "Implement Plan"

@@ -2,7 +2,7 @@
 name: Embedded-Reviewer
 description: Performs strict read-only reviews for real-time, memory, safety, and ABI defects.
 model:
-  - Gemini 4 Carbon (copilot)
+  - claude-opus-5.5
   - gemini-4-carbon
 tools: ['read', 'search']
 handoffs:
