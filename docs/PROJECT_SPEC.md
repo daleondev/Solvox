@@ -23,12 +23,12 @@ Development of a standalone desktop 3D scanning and reverse-engineering station 
                   |  | 128 Maxwell CUDA     |   USB 3.0     +-------+  |
                   |  | Yocto Linux (R32.7)  +--------------> RealSense |
                   |  +----------+-----------+                  D415    |
-                  |             | Internal USB 2.0 (CDC)               |
+                  |             | SPI0 (Master, 1.8V<->3.3V) + IRQ GPIO|
                   |             v                                      |
                   |  +----------------------+   STEP/DIR/UART          |
                   |  | STM32G431 (170 MHz)  +--------------> 2x TMC2209|
                   |  | FreeRTOS C++20       +--------------> Encoder   |
-                  |  | (Motion, Sync, UI)   +--------------> LED-PWM   |
+                  |  | (SPI Slave DMA, UI)  +--------------> LED-PWM   |
                   |  +----------------------+   I2C/GPIO   > OLED/Dial |
                   +----------------------------------------------------+
 ```
@@ -48,28 +48,29 @@ Development of a standalone desktop 3D scanning and reverse-engineering station 
   * **Power Sequencing:** Strict adherence to the *NVIDIA Jetson Nano Product Design Guide* (`POWER_EN`, `SYS_RESET*`, `CARRIER_PWR_ON`, `MOD_SLEEP*`). Carrier rails (including M.2 3.3 V) must only be enabled after `CARRIER_PWR_ON` is asserted (back-powering protection).
   * **M.2 Key-M Slot:** Routed to `PCIE0` (4 Lanes Gen2, $85\,\Omega$ differential impedance, 100 nF AC coupling capacitors on `TX0..3`).
   * **Flashing & Recovery:** USB port on `USB0` (Device Mode) + `FORCE_RECOVERY*` button (`FC_REC`) for flashing the QSPI NOR flash.
+  * **Jetson ↔ STM32 SPI Bus:** `SPI0` (`SCLK`, `MOSI`, `MISO`, `CS0`) + dedicated `DATA_READY` IRQ GPIO (`STM32 -> Jetson`), routed through a unidirectional level shifter (e.g., `TXU0304`, 1.8 V ↔ 3.3 V; do not use auto-bidirectional `TXB0104` on SPI clocks).
   * **Motion & Peripherals:** 2x `TMC2209` (Axis 1: turntable, Axis 2: camera tilt arm; configured via Single-Wire UART, pulsed via hardware timer `STEP/DIR`), limit switches, magnetic/quadrature encoder, PWM MOSFET for diffuse LED lighting, I2C OLED + rotary encoder.
 
 ## 3. Software Domains & Architectural Boundaries
 
-The project consists of **4 clearly separated software domains** in a monorepo. Agents may only cross domain boundaries through the defined interface contracts.
+The project consists of **2 target firmware projects** (`firmware/stm32/` and `firmware/jetson/`, organized into 4 software domains) plus 1 shared protocol contract (`shared/protocol/`). Agents may only cross domain boundaries through the defined interface contracts.
 
-### Domain A: STM32G431 Firmware (`firmware/`)
+### Domain A: STM32G431 Firmware (`firmware/stm32/`)
 
-* **OS:** **FreeRTOS** + C++20 (static task allocation only: `configSUPPORT_STATIC_ALLOCATION = 1`, `configSUPPORT_DYNAMIC_ALLOCATION = 0`) + hardware timer ISRs for deterministic `STEP` pulsing.
+* **OS:** **FreeRTOS** + C++20 (static task allocation only: `configSUPPORT_STATIC_ALLOCATION = 1`, `configSUPPORT_DYNAMIC_ALLOCATION = 0`) + hardware timer ISRs for deterministic `STEP` pulsing and SPI Slave DMA.
 * **Hard Embedded Rules:**
   * **Hardware Budget:** **128 KB Flash, 32 KB SRAM** (`STM32G431CBT6`/`CBU6`), including per-task static FreeRTOS stacks.
   * **Compiler Flags:** `-std=c++20 -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wdouble-promotion -Werror`.
-  * **No Dynamic Memory Allocation (Unconditional):** Zero heap allocation anywhere in `firmware/` or `shared/protocol/` (no `new`, `malloc`, `pvPortMalloc`, `std::vector`, `std::string`, `std::function`, etc., even during initialization). Use static FreeRTOS primitives (`xTaskCreateStatic`, `xQueueCreateStatic`), `etl::` (Embedded Template Library), or fixed-size static buffers.
+  * **No Dynamic Memory Allocation (Unconditional):** Zero heap allocation anywhere in `firmware/stm32/` or `shared/protocol/` (no `new`, `malloc`, `pvPortMalloc`, `std::vector`, `std::string`, `std::function`, etc., even during initialization). Use static FreeRTOS primitives (`xTaskCreateStatic`, `xQueueCreateStatic`), `etl::` (Embedded Template Library), or fixed-size static buffers.
   * **ISR Safety & Concurrency:** No blocking calls, no I/O, and no non-`FromISR` FreeRTOS calls in ISRs. Respect `configMAX_SYSCALL_INTERRUPT_PRIORITY` when calling `*FromISR()` APIs; use `std::atomic` / lock-free SPSC ring buffers or FreeRTOS task notifications/queues for ISR ↔ task synchronization; reserve `volatile` strictly for MMIO hardware registers.
   * **Safety:** Hardware watchdog + communication timeout (host loss -> immediate controlled motor stop), limit switch monitoring, and `configCHECK_FOR_STACK_OVERFLOW` enabled.
-* **Dual-Target Architecture:** Strict separation into `firmware/src/app/` (platform- and RTOS-independent C++20 logic: motion planner, S-curve profile, protocol parser, state machine), `firmware/src/osal/` (FreeRTOS OS abstraction layer: static tasks, queues, timers, synchronization), and `firmware/src/hal/` (STM32G4 register/LL drivers, ISRs & startup).
+* **Dual-Target Architecture:** Strict separation into `firmware/stm32/src/app/` (platform- and RTOS-independent C++20 logic: motion planner, S-curve profile, protocol parser, state machine), `firmware/stm32/src/osal/` (FreeRTOS OS abstraction layer: static tasks, queues, timers, synchronization), and `firmware/stm32/src/hal/` (STM32G4 register/LL drivers, SPI Slave DMA, ISRs & startup).
 * **Features:**
   * S-curve motion profiles for 2 axes.
   * Deterministic stop-and-go sequence including configurable settling time (`settle_ms`).
   * Homing sequence, actual encoder angle readout, LED brightness control, local status UI (OLED + rotary encoder).
 
-### Domain B: CUDA Compute Library (`host/cuda_core/`)
+### Domain B: Jetson CUDA Compute Library (`firmware/jetson/cuda_core/`)
 
 * **Toolchain & Target Architecture (CRITICAL):** Because the Jetson Nano is locked to **CUDA 10.2** (L4T R32.7.x) on a **Maxwell** GPU, `nvcc` supports at most **GCC 8 / C++14** and must target **`sm_53`** (`-gencode arch=compute_53,code=sm_53`). Do not use Volta+ warp primitives or C++17/20 constructs.
 * **Decoupling:** `cuda_core` is built in isolation using `nvcc` + GCC 8 as a static/shared library and exposes exclusively a stable **C-ABI / POD header interface** (`cuda_core_api.h`).
@@ -82,34 +83,35 @@ The project consists of **4 clearly separated software domains** in a monorepo. 
   4. TSDF volume integration (Voxel Hashing).
   5. GPU Marching Cubes for mesh extraction + point-cloud-to-reference-CAD distance calculation (heatmap).
 
-### Domain C: Host Application (`host/scanner_app/`)
+### Domain C: Jetson Scanner Application (`firmware/jetson/scanner_app/`)
 
 * **Toolchain:** Modern **C++20 (GCC 11+)**, linking against `cuda_core` and `librealsense2`.
 * **Features:**
   * `librealsense2` wrapper (built with `-DFORCE_RSUSB_BACKEND=ON`, including Advanced Mode configuration for *Disparity Shift*).
-  * Master scan state machine (orchestrating STM32 motion -> wait for `READY` -> frame capture -> handoff to `cuda_core`).
+  * SPI Master controller (`/dev/spidev0.0` + `libgpiod` edge monitor on `DATA_READY` IRQ) communicating with the STM32G431.
+  * Master scan state machine (orchestrating STM32 motion -> wait for `DATA_READY` + `MOTION_READY` -> frame capture -> handoff to `cuda_core`).
   * Export pipeline (STL, OBJ, PLY) and lightweight local API/Web UI (status, preview, CAD upload for nominal/actual comparison).
   * Runs headless as a `systemd` service.
 
-### Domain D: Yocto Embedded Linux BSP (`yocto/`)
+### Domain D: Jetson Yocto Embedded Linux BSP (`firmware/jetson/yocto/`)
 
 * **Baseline:** Yocto **Kirkstone (4.0 LTS)** + `OE4T/meta-tegra` (`kirkstone-l4t-r32.7.x`), L4T Kernel 4.9, `meta-tegra-contrib` (`gcc8` for `nvcc`).
 * **Custom Layer (`meta-voxelbench`):**
-  * **Layer Hygiene:** Never modify upstream layers (`poky`, `meta-tegra`, etc.) directly; all customizations must live in `yocto/meta-voxelbench/` via `.bbappend` files and custom recipes.
-  * Custom **Device Tree (`.dts`)**: Enables `PCIE0` x4 for M.2 Key-M NVMe, disables unused DevKit peripherals (DisplayPort, CSI, USB hub), configures USB 3.0 & USB 2.0 ports.
+  * **Layer Hygiene:** Never modify upstream layers (`poky`, `meta-tegra`, etc.) directly; all customizations must live in `firmware/jetson/yocto/meta-voxelbench/` via `.bbappend` files and custom recipes.
+  * Custom **Device Tree (`.dts`)**: Enables `PCIE0` x4 for M.2 Key-M NVMe, enables `SPI0` (`spidev0.0`) + `DATA_READY` GPIO for STM32 communication, disables unused DevKit peripherals (DisplayPort, CSI, USB hub), configures USB 3.0 & USB 2.0 ports.
   * U-Boot configuration with `nvme` as primary `boot_target`.
   * Recipes for `librealsense2` (RSUSB), `cuda_core`, `scanner_app`, and optional read-only rootfs with a separate data partition for scans.
 
 ## 4. Interface Contracts
 
-### 4.1 Communication Protocol: Jetson Host <-> STM32 (`shared/protocol/`)
+### 4.1 Communication Protocol: Jetson <-> STM32 (`shared/protocol/`)
 
-* **Transport:** USB-CDC (virtual serial port, 115200+ baud / USB-FS).
-* **Framing & Wire Format:** COBS-encoded binary packets with **CRC-16-CCITT** checksum, sequence number, explicit `ACK`/`NACK`, **little-endian** wire encoding, a fixed static max frame size (MTU), and explicit byte-level serialization/deserialization (never cast raw byte buffers to `#pragma pack` structs).
-* **Header-Only Definition:** Shared C++20 header in `shared/protocol/messages.hpp` (used by both host and firmware, 100% host-testable).
+* **Transport:** Full-duplex **SPI** (`SPI0` / `/dev/spidev0.0`: Jetson Nano = Master @ 1.8 V, STM32G431 = DMA Slave @ 3.3 V via unidirectional level shifter) + dedicated **`DATA_READY` IRQ GPIO** (`STM32 -> Jetson`) to signal asynchronous events (`MOTION_READY`, faults, status) without continuous polling.
+* **Framing & Wire Format:** CS-framed **fixed-size binary SPI DMA frames** (e.g., 64 B MTU; no COBS required) with **CRC-16-CCITT** checksum, sequence number, explicit `ACK`/`NACK`, **little-endian** wire encoding, and explicit byte-level serialization/deserialization (never cast raw byte buffers to `#pragma pack` structs).
+* **Header-Only Definition:** Shared C++20 header in `shared/protocol/messages.hpp` (used by both Jetson and STM32, 100% host-testable).
 * **Core Messages:**
-  * Host -> STM32: `PING`, `HOME_ALL`, `MOVE_TO(turntable_mdeg, tilt_mdeg, settle_ms)`, `SET_LED(pwm_0_1000)`, `EMERGENCY_STOP`, `GET_STATUS`.
-  * STM32 -> Host: `ACK`, `NACK(error_code)`, `MOTION_READY(actual_turntable_mdeg, actual_tilt_mdeg, timestamp_us)`, `STATUS(state, fault_flags, temp_c)`.
+  * Jetson -> STM32: `PING`, `HOME_ALL`, `MOVE_TO(turntable_mdeg, tilt_mdeg, settle_ms)`, `SET_LED(pwm_0_1000)`, `EMERGENCY_STOP`, `GET_STATUS`.
+  * STM32 -> Jetson: `ACK`, `NACK(error_code)`, `MOTION_READY(actual_turntable_mdeg, actual_tilt_mdeg, timestamp_us)`, `STATUS(state, fault_flags, temp_c)`.
 
 ### 4.2 ABI Boundary: `scanner_app` (C++20) <-> `cuda_core` (CUDA 10.2 / C++14)
 
@@ -121,36 +123,38 @@ The project consists of **4 clearly separated software domains** in a monorepo. 
 
 ```text
 voxelbench/
-├── CMakePresets.json              # Root presets: target-debug, target-release, host-test, host-app-test
+├── CMakePresets.json              # Root presets: stm32-debug, stm32-release, stm32-host-test, jetson-host-test
 ├── .devcontainer/                 # Reproducible build environment (arm-none-eabi, CMake, Ninja, clang-tidy)
 ├── .github/
 │   ├── copilot-instructions.md    # Global project rules & verification commands
 │   └── agents/                    # embedded-lead, architect, implementer, host-tester, embedded-reviewer
 ├── docs/
 │   ├── PROJECT_SPEC.md            # This document
-│   └── protocol_spec.md           # Detailed bit/byte spec of the STM32 protocol
+│   └── protocol_spec.md           # Detailed bit/byte spec of the Jetson <-> STM32 SPI protocol
 ├── hardware/                      # KiCad project (4-layer carrier PCB, BOM, Gerber, power-sequencing notes)
 ├── shared/
-│   └── protocol/                  # Header-only COBS + CRC16 + message structs (Host + STM32)
-├── firmware/                      # STM32G431 FreeRTOS C++20 (static allocation)
-│   ├── src/app/                   # Host-testable logic (motion, state machine, parser; no HAL/OSAL/FreeRTOS)
-│   ├── src/osal/                  # FreeRTOS abstraction layer (static tasks, queues, timers, sync)
-│   ├── src/hal/                   # STM32G4 LL drivers, ISRs & startup
-│   └── tests/                     # GoogleTest + GoogleMock unit tests
-├── host/
-│   ├── cuda_core/                 # CUDA 10.2 library (nvcc + GCC 8, C-ABI, CPU fallback tests)
-│   └── scanner_app/               # C++20 app (librealsense2, scan orchestrator, export, API)
-└── yocto/
-    └── meta-voxelbench/           # Custom Yocto layer (DTS, U-Boot, image & app recipes)
+│   └── protocol/                  # Header-only fixed-size SPI frames + CRC-16-CCITT + message structs
+└── firmware/
+    ├── stm32/                     # Target 1: STM32G431 FreeRTOS C++20 (static allocation)
+    │   ├── src/app/               # Host-testable logic (motion, state machine, parser; no HAL/OSAL/FreeRTOS)
+    │   ├── src/osal/              # FreeRTOS abstraction layer (static tasks, queues, timers, sync)
+    │   ├── src/hal/               # STM32G4 LL drivers (SPI slave DMA, TIM, TMC2209, OLED), ISRs & startup
+    │   └── tests/                 # GoogleTest + GoogleMock host unit tests
+    └── jetson/                    # Target 2: NVIDIA Jetson Nano software & Yocto BSP
+        ├── cuda_core/             # CUDA 10.2 library (nvcc + GCC 8, sm_53, C-ABI, CPU fallback tests)
+        ├── scanner_app/           # C++20 app (librealsense2, spidev + IRQ, scan orchestrator, export, API)
+        ├── yocto/
+        │   └── meta-voxelbench/   # Custom Yocto layer (DTS w/ PCIE0 + SPI0, U-Boot, image & app recipes)
+        └── tests/                 # Synthetic CUDA + mock camera/motion host tests
 ```
 
 ## 6. Test & Verification Strategy (Agent Obligations)
 
-Every code change made by agents must be automatically verifiable on the host (without physical hardware) using the root `CMakePresets.json`:
+Every code change made by agents must be automatically verifiable on the developer host (without physical hardware) using the root `CMakePresets.json`:
 
-1. **`shared/protocol` & `firmware/src/app`:** 100% natively compilable on the host (`cmake --build --preset host-test && ctest --preset host-test --output-on-failure`) with GoogleTest (fuzzing for COBS/CRC, kinematics/ramp tests, fault/timeout scenarios).
-2. **`firmware` Cross-Compile:** After every `firmware` edit, `cmake --build --preset target-debug` must succeed cleanly (`-Werror`, verify 128 KB Flash / 32 KB SRAM budget).
-3. **`host/cuda_core` & `host/scanner_app`:** Verified via `cmake --build --preset host-app-test && ctest --preset host-app-test --output-on-failure`, including synthetic depth-image generators (e.g., ideal cube/cylinder with artificial noise) for TSDF accuracy and memory consumption (< 1.5 GB), plus mock implementations for `ICamera` (replays recorded `.bag`/depth frames) and `IMotionController` (simulates STM32 handshake).
+1. **`shared/protocol` & `firmware/stm32/src/app`:** 100% natively compilable on the host (`cmake --build --preset stm32-host-test && ctest --preset stm32-host-test --output-on-failure`) with GoogleTest (fuzzing for fixed-size SPI frames/CRC-16, kinematics/ramp tests, fault/timeout scenarios).
+2. **`firmware/stm32` Cross-Compile:** After every `firmware/stm32` edit, `cmake --build --preset stm32-debug` must succeed cleanly (`-Werror`, verify 128 KB Flash / 32 KB SRAM budget).
+3. **`firmware/jetson/cuda_core` & `firmware/jetson/scanner_app`:** Verified via `cmake --build --preset jetson-host-test && ctest --preset jetson-host-test --output-on-failure`, including synthetic depth-image generators (e.g., ideal cube/cylinder with artificial noise) for TSDF accuracy and memory consumption (< 1.5 GB), plus mock implementations for `ICamera` (replays recorded `.bag`/depth frames) and `IMotionController` (simulates STM32 SPI + `DATA_READY` handshake).
 
 ## 7. Project Phases & Milestones (Orchestrator Roadmap)
 
