@@ -38,7 +38,7 @@ Development of a standalone desktop 3D scanning and reverse-engineering station 
 ### 2.2 Hardware Components & Hard Constraints
 
 * **Compute Module (existing):** NVIDIA Jetson Nano DevKit Module (`P3448-0000`, 4 GB LPDDR4 Shared Memory, 128-Core Maxwell GPU).
-  * **CRITICAL:** The microSD slot on the module is defective. Booting MUST occur via **U-Boot in internal QSPI NOR flash -> M.2 NVMe SSD** (with USB SSD boot as bring-up fallback).
+  * **CRITICAL:** The microSD slot on the module is defective. Booting MUST occur via **U-Boot in internal QSPI NOR flash -> M.2 NVMe SSD** (hardware-proven on stock L4T R32.7.6; see `docs/jetson_bringup.md`).
 * **3D Sensor (existing):** Intel RealSense D415.
   * Connected to the native USB 3.0 port on the carrier PCB.
   * Uses *Advanced Mode* (**Disparity Shift**) for close-range scanning (20–25 cm working distance for **v1 Precision Mode**, objects ≤ 20 cm); an optional 2-position manual camera mount supports **Extended Mode** (objects up to ~45 cm at ~1.0 mm accuracy).
@@ -111,7 +111,7 @@ The project consists of **2 target firmware projects** (`firmware/stm32/` and `f
   * **Layer Hygiene:** Never modify upstream layers (`poky`, `meta-tegra`, etc.) directly; all customizations must live in `firmware/jetson/yocto/meta-voxelbench/` via `.bbappend` files and custom recipes.
   * **Custom Machine & Bootloader Pinmux:** Running `P3448-0000` on a custom carrier requires a **custom Yocto machine definition + bootloader pinmux configuration** (for `SPI0`, `DATA_READY` GPIO, `PCIE0`), not just a `.dts` edit.
   * Custom **Device Tree (`.dts`)**: Enables `PCIE0` x4 for M.2 Key-M NVMe, enables `SPI0` (`spidev0.0`) + `DATA_READY` GPIO for STM32 communication, disables unused DevKit peripherals (DisplayPort, CSI, USB hub), configures USB 3.0 & USB 2.0 ports.
-  * U-Boot configuration with `nvme` as primary `boot_target` (USB SSD fallback during bring-up).
+  * U-Boot configuration with `nvme` as primary `boot_target` (distro-boot via `extlinux.conf`, with custom DTB flashed to QSPI or explicitly referenced via `FDT`).
   * Recipes for `librealsense2` (RSUSB), `libgpiod` v1, `cuda_core`, `scanner_app`, and optional read-only rootfs with a separate data partition for scans.
 
 ## 4. Interface Contracts
@@ -148,6 +148,7 @@ voxelbench/
 │   └── clang-tidy/                # Custom clang-tidy plugin (custom-style)
 ├── docs/
 │   ├── PROJECT_SPEC.md            # This document
+│   ├── jetson_bringup.md          # Verified Jetson P3448-0000 QSPI -> NVMe boot & PCIe signal-integrity notes
 │   └── protocol_spec.md           # Detailed bit/byte spec of the Jetson <-> STM32 SPI protocol
 ├── hardware/                      # KiCad project (4-layer carrier PCB, BOM, Gerber, power-sequencing notes)
 └── firmware/
@@ -184,14 +185,14 @@ Every code change made by agents must be automatically verifiable without physic
 * **Milestone 1 – Foundation, Protocol & Parallel Jetson Boot Bring-Up:**
   * Repo setup, DevContainer, `CMakePresets.json`, `.github/copilot-instructions.md`.
   * Specification & implementation of `firmware/shared/protocol` including full host tests.
-  * **In parallel:** Start Jetson QSPI U-Boot → M.2 NVMe boot bring-up on DevKit/adapter (with USB SSD boot as fallback) to de-risk bootloader and NVMe boot early.
+  * **In parallel:** Jetson QSPI → U-Boot → M.2 NVMe boot is **hardware-proven on stock L4T R32.7.6** (`P3448-0000`, Gen2 x4 error-free on a direct M.2 carrier; see `docs/jetson_bringup.md`); remaining bootloader de-risk item is clean QSPI NOR flashing via `USB0` Force Recovery.
 * **Milestone 2 – STM32 Firmware (Host-Simulated & on Nucleo-G431RB):**
   * S-curve motion planner, hardware timer PWM/DMA burst `STEP` generation, stop-and-go state machine, TMC2209 UART driver, heartbeat/safety watchdog, power-button & clean-shutdown coordination.
 * **Milestone 3 – Yocto BSP & Custom Carrier Bring-Up Prep:**
-  * Minimal image with `meta-tegra` (Kirkstone), custom Yocto machine definition + bootloader pinmux configuration (`SPI0`, `DATA_READY` GPIO, `PCIE0`), CUDA 10.2, GCC-8/GCC-11 split, `librealsense2` (RSUSB), `libgpiod` v1, NVMe boot verification.
+  * Minimal image with `meta-tegra` (Kirkstone), custom Yocto machine definition + bootloader pinmux configuration (`SPI0`, `DATA_READY` GPIO, `PCIE0`), CUDA 10.2, GCC-8/GCC-11 split, `librealsense2` (RSUSB), `libgpiod` v1, and `meta-tegra` NVMe boot verification via U-Boot distro-boot with pinned QSPI DTB (or explicit `FDT` in `extlinux.conf`).
 * **Milestone 4 – CUDA Pipeline, Extrinsic Calibration & Scanner App:**
   * Temporal filtering, background/turntable volume cropping, Voxel Hashing TSDF, **camera-to-turntable extrinsic calibration model** (in `scanner_app`), encoder-assisted GPU-ICP, Marching Cubes + watertight base closure, CAD-to-scan alignment + deviation heatmap, STL/OBJ/PLY export.
 * **Milestone 5 – Custom 4-Layer Carrier PCB (KiCad):**
-  * Schematic (dedicated hardware power sequencer + always-on STM32 power-button/clean-shutdown, 12 V -> 5 V/3.3 V, M.2 Key-M, USB 3.0, USB0 recovery, dual-UART USB-C debug console with `Ioff`-protected level shifters, `TXU0304` + 1-channel unidirectional level shifter, `NRST`/`BOOT0` STM32 update lines, hardware E-stop on TMC2209 `EN`, STM32G431 + 2x TMC2209), impedance-controlled layout, bring-up & machine/pinmux/DTS adaptation (`PCIE0` x4, `SPI0`).
+  * Schematic (dedicated hardware power sequencer + always-on STM32 power-button/clean-shutdown, 12 V -> 5 V/3.3 V, M.2 Key-M, USB 3.0, USB0 recovery, dual-UART USB-C debug console with `Ioff`-protected level shifters, `TXU0304` + 1-channel unidirectional level shifter, `NRST`/`BOOT0` STM32 update lines, hardware E-stop on TMC2209 `EN`, STM32G431 + 2x TMC2209), impedance-controlled layout with direct `PCIE0` x4 M.2 routing and no riser cable (Gen2 x4 proven error-free on a direct M.2 carrier), bring-up & machine/pinmux/DTS adaptation (`PCIE0` x4, `SPI0`).
 * **Milestone 6 – Full-System Integration & Accuracy Validation:**
   * End-to-end system integration, reference-artifact accuracy measurement (**v1 Precision Mode:** ≤ 20 cm at 0.3–0.5 mm; **Extended Mode:** up to ~45 cm at ~1.0 mm), and Tier 3 on-device system-wide 4 GB RAM verification.
