@@ -47,3 +47,9 @@ Run the appropriate checks from the repository root (`CMakePresets.json`) after 
     - Jetson / CUDA: `clang-tidy -p build/jetson-host-test <modified_jetson_files>` (`.cu`/`.cuh` files use `clang-format` + Tier 2 `nvcc` compile gate only—no `clang-tidy`; `cuda_core` CPU-reference targets build with `CXX_STANDARD 14`, and `scanner_app`/tests include `cuda_core/include` as `SYSTEM` so `cuda_core_api.h` is linted under `cuda_core`'s C++14 config)
   - Zero `clang-tidy` warnings are required (`WarningsAsErrors: "*"`). `// NOLINT` (as well as `NOLINTNEXTLINE` / `NOLINTBEGIN`) is forbidden unless it names the specific check(s) and includes a brief technical justification.
   - `CMakePresets.json` host presets (`stm32-host-test`, `jetson-host-test`) and `stm32-debug` must set `CMAKE_EXPORT_COMPILE_COMMANDS=ON` and `"binaryDir": "${sourceDir}/build/${presetName}"`.
+
+## 5. Git & Branching Workflow
+- `develop` is the default integration branch; `main` holds tagged production releases only.
+- **No direct commits** to `main` or `develop` (enforced by GitHub branch rules).
+- Every new feature or fix must be developed on a dedicated branch (`feature/<name>` or `fix/<name>`) branched from `develop` and merged back into `develop` via a Pull Request.
+- Releases are cut on a `release/vX.Y.Z` branch created from `develop`, tagged (`vX.Y.Z`), and merged into `main` (and back-merged into `develop` if release fixes were added) via Pull Request.
