@@ -22,7 +22,7 @@ WarningsAsErrors: "*"
 HeaderFilterRegex: '^(.*/)?firmware/(shared/protocol|stm32/src|jetson/(scanner_app|cuda_core))/.*'
 CheckOptions:
   - key: cppcoreguidelines-macro-usage.AllowedRegexp
-    value: "^(DEBUG_.*|VB_[A-Z0-9_]+)$"
+    value: "^(DEBUG_.*|SVX_[A-Z0-9_]+)$"
   - key: modernize-use-default-member-init.UseAssignment
     value: false
   - key: cppcoreguidelines-pro-type-member-init.UseAssignment
@@ -74,11 +74,11 @@ CheckOptions:
   - key: readability-identifier-naming.StructCase
     value: CamelCase
   - key: readability-identifier-naming.StructIgnoredRegexp
-    value: "^(__lock|vb_[a-z0-9_]+)$"
+    value: "^(__lock|svx_[a-z0-9_]+)$"
   - key: readability-identifier-naming.FunctionIgnoredRegexp
-    value: "^vb_[a-z0-9_]+$"
+    value: "^svx_[a-z0-9_]+$"
   - key: readability-identifier-naming.EnumConstantIgnoredRegexp
-    value: "^VB_[A-Z0-9_]+$"
+    value: "^SVX_[A-Z0-9_]+$"
   - key: modernize-use-using.IgnoreExternC
     value: true
   - key: readability-identifier-naming.PublicMemberCase

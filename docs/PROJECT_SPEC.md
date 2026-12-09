@@ -1,4 +1,4 @@
-# Project Specification: Autonomous 3D Scanning & CAD Inspection Station (Project "VoxelBench")
+# Project Specification: Autonomous 3D Scanning & CAD Inspection Station (Project "Solvox")
 
 ## 1. Project Goal & Value Proposition
 
@@ -52,7 +52,7 @@ Development of a standalone desktop 3D scanning and reverse-engineering station 
   * **M.2 Key-M Slot:** Routed to `PCIE0` (4 Lanes Gen2, $85\,\Omega$ differential impedance, 100 nF AC coupling capacitors on `TX0..3`).
   * **Flashing & Recovery:** USB port on `USB0` (Device Mode) + `FORCE_RECOVERY*` button (`FC_REC`) for flashing the QSPI NOR flash.
   * **Dual-Channel USB-C Debug Console:**
-    * Dedicated USB 2.0 Type-C receptacle (`5.1 kΩ` pulldowns on `CC1`/`CC2`, ESD protection e.g. `USBLC6-2SC6`), powered strictly from USB `VBUS` (isolated from the carrier 5 V / 12 V rails so host serial terminals stay alive across VoxelBench power cycles and capture full U-Boot logs).
+    * Dedicated USB 2.0 Type-C receptacle (`5.1 kΩ` pulldowns on `CC1`/`CC2`, ESD protection e.g. `USBLC6-2SC6`), powered strictly from USB `VBUS` (isolated from the carrier 5 V / 12 V rails so host serial terminals stay alive across Solvox power cycles and capture full U-Boot logs).
     * Dual-channel USB-to-UART bridge (e.g., `CP2105` or `CH342F`) exposing two simultaneous host serial ports: Channel 0 -> Jetson Nano `UART2` console (SO-DIMM pins 236 `TXD` / 238 `RXD` for U-Boot & Linux) and Channel 1 -> STM32G431 Debug CLI UART (separate from the TMC2209 single-wire UART), allowing instant switching or side-by-side live logging.
     * Unidirectional dual-supply `Ioff`-protected level shifters (`2x TXU0202` or `SN74AXC2T245`) on both UART links—Jetson side (`1.8 V` gated by `CARRIER_PWR_ON` <-> USB-UART `3.3 V`) and STM32 side (always-on `3.3 V` <-> USB-UART `3.3 V`)—to guarantee zero back-powering when powered down.
   * **Jetson ↔ STM32 SPI Bus:** `SPI0` (`SCLK`, `MOSI`, `MISO`, `CS0`) + dedicated `DATA_READY` IRQ GPIO (`STM32 -> Jetson`) requires **3 Jetson→STM32 channels** (`SCLK`, `MOSI`, `CS0`) and **2 STM32→Jetson channels** (`MISO`, `DATA_READY`), routed through a **`TXU0304` (3+1) + a 1-channel unidirectional level shifter (e.g., `SN74AXC1T45` / `TXU0101`)** (1.8 V ↔ 3.3 V; strictly unidirectional, never auto-bidirectional `TXB0104`).
@@ -107,8 +107,8 @@ The project consists of **2 target firmware projects** (`firmware/stm32/` and `f
 ### Domain D: Jetson Yocto Embedded Linux BSP (`firmware/jetson/yocto/`)
 
 * **Baseline:** Yocto **Kirkstone (4.0 LTS)** + `OE4T/meta-tegra` (`kirkstone-l4t-r32.7.x`), L4T Kernel 4.9, `meta-tegra-contrib` (`gcc8` for `nvcc`).
-* **Custom Layer (`meta-voxelbench`):**
-  * **Layer Hygiene:** Never modify upstream layers (`poky`, `meta-tegra`, etc.) directly; all customizations must live in `firmware/jetson/yocto/meta-voxelbench/` via `.bbappend` files and custom recipes.
+* **Custom Layer (`meta-solvox`):**
+  * **Layer Hygiene:** Never modify upstream layers (`poky`, `meta-tegra`, etc.) directly; all customizations must live in `firmware/jetson/yocto/meta-solvox/` via `.bbappend` files and custom recipes.
   * **Custom Machine & Bootloader Pinmux:** Running `P3448-0000` on a custom carrier requires a **custom Yocto machine definition + bootloader pinmux configuration** (for `SPI0`, `DATA_READY` GPIO, `PCIE0`), not just a `.dts` edit.
   * Custom **Device Tree (`.dts`)**: Enables `PCIE0` x4 for M.2 Key-M NVMe, enables `SPI0` (`spidev0.0`) + `DATA_READY` GPIO for STM32 communication, disables unused DevKit peripherals (DisplayPort, CSI, USB hub), configures USB 3.0 & USB 2.0 ports.
   * U-Boot configuration with `nvme` as primary `boot_target` (distro-boot via `extlinux.conf`, with custom DTB flashed to QSPI or explicitly referenced via `FDT`).
@@ -128,15 +128,15 @@ The project consists of **2 target firmware projects** (`firmware/stm32/` and `f
 
 ### 4.2 ABI Boundary: `scanner_app` (C++20) <-> `cuda_core` (CUDA 10.2 / C++14)
 
-* **Session-Level C-ABI:** Pure `extern "C"` interface (`cuda_core_api.h`) valid across **C11, C++14, and C++20** (`#ifdef __cplusplus extern "C" { #endif`, `<stdint.h>`, `<stddef.h>`), exposing coarse session operations (**`create` → `integrate` → `extract_mesh` → `align_and_compare` → `destroy`**) while keeping filtering, background cropping, and ICP internal. Uses explicit error codes (`vb_status_t`), opaque handles (`vb_tsdf_handle_t`), and flat POD structs (`vb_depth_frame_t`, `vb_pose_se3_t`, `vb_mesh_view_t`).
+* **Session-Level C-ABI:** Pure `extern "C"` interface (`cuda_core_api.h`) valid across **C11, C++14, and C++20** (`#ifdef __cplusplus extern "C" { #endif`, `<stdint.h>`, `<stddef.h>`), exposing coarse session operations (**`create` → `integrate` → `extract_mesh` → `align_and_compare` → `destroy`**) while keeping filtering, background cropping, and ICP internal. Uses explicit error codes (`svx_status_t`), opaque handles (`svx_tsdf_handle_t`), and flat POD structs (`svx_depth_frame_t`, `svx_pose_se3_t`, `svx_mesh_view_t`).
 * **Pose & Calibration Ownership:** `scanner_app` owns camera-to-turntable extrinsic calibration and converts STM32 encoder/step angles into the initial `SE(3)` pose; `cuda_core` refines the pose via GPU-ICP and owns CAD-to-scan alignment.
-* **Ownership:** Every handle or buffer allocated by `cuda_core` must have an explicit `vb_*_destroy()` / `vb_*_free()` function—`scanner_app` (GCC 11) must never `free()`/`delete` memory allocated by `cuda_core` (GCC 8).
+* **Ownership:** Every handle or buffer allocated by `cuda_core` must have an explicit `svx_*_destroy()` / `svx_*_free()` function—`scanner_app` (GCC 11) must never `free()`/`delete` memory allocated by `cuda_core` (GCC 8).
 * No STL types may cross this boundary.
 
 ## 5. Proposed Repository Structure (Agentic-Ready)
 
 ```text
-voxelbench/
+solvox/
 ├── .clang-format                  # Repository-wide C/C++/CUDA formatting rules
 ├── .clang-tidy                    # Root static analysis config (with domain-specific nested overrides)
 ├── CMakePresets.json              # Root presets: stm32-debug, stm32-release, stm32-host-test, jetson-host-test, jetson-cuda-build
@@ -163,7 +163,7 @@ voxelbench/
         ├── cuda_core/             # CUDA 10.2 library (nvcc + GCC 8, sm_53, session C-ABI, CPU reference tests)
         ├── scanner_app/           # C++20 app (librealsense2, spidev + libgpiod v1, calibration, scan orchestrator, export, API)
         ├── yocto/
-        │   └── meta-voxelbench/   # Custom Yocto layer (custom machine + bootloader pinmux, DTS w/ PCIE0 + SPI0, U-Boot, recipes)
+        │   └── meta-solvox/       # Custom Yocto layer (custom machine + bootloader pinmux, DTS w/ PCIE0 + SPI0, U-Boot, recipes)
         └── tests/                 # Tier 1 CPU-reference + mock camera/motion host tests
 ```
 
@@ -177,7 +177,7 @@ Every code change made by agents must be automatically verifiable without physic
    * **Tier 1 (Host automated):** CPU reference implementation compiled and verified on any developer host via `cmake --build --preset jetson-host-test && ctest --preset jetson-host-test --output-on-failure` (synthetic depth images, background/turntable cropping, TSDF/ICP/CAD-alignment/base-closure math, memory-pool limit checks, and `ICamera`/`IMotionController` mocks).
    * **Tier 2 (Compile-only automated):** `nvcc` + GCC 8 (`sm_53`, C++14) compile gate running inside a **CUDA 10.2 Docker container** (e.g., `jetson-cuda-build` preset / Dockerized compile command) to catch CUDA 10.2 / C++14 / `sm_53` regressions before hardware testing.
    * **Tier 3 (On-device manual):** Manual on-Jetson integration, GPU kernel execution, and system-wide 4 GB shared RAM verification.
-4. **`firmware/jetson/yocto/meta-voxelbench`:** Whenever Yocto recipes, machine/pinmux configs, or `.dts` files are modified, run recipe/DTS syntax checks and a `bitbake` parse check.
+4. **`firmware/jetson/yocto/meta-solvox`:** Whenever Yocto recipes, machine/pinmux configs, or `.dts` files are modified, run recipe/DTS syntax checks and a `bitbake` parse check.
 5. **Formatting & Static Analysis (All Modified C/C++ Files):** Run `clang-format -i` on all modified C/C++/CUDA files (including `.cu`/`.cuh`) and `clang-tidy` against the preset compile database (`build/stm32-host-test`, `build/stm32-debug` with `--extra-arg=--sysroot=<arm-none-eabi-sysroot>` for `src/{hal,osal}`, or `build/jetson-host-test`, loading `custom-style.so` when built). `.cu`/`.cuh` files use `clang-format` + Tier 2 `nvcc` compile gate only (no `clang-tidy`); `cuda_core` CPU-reference targets build with `CXX_STANDARD 14`, and `scanner_app`/tests include `cuda_core/include` as `SYSTEM` so `cuda_core_api.h` is linted under `cuda_core`'s C++14 config. Zero `clang-tidy` warnings are required (`WarningsAsErrors: "*"`), `// NOLINT` suppressions are permitted only when naming specific check(s) with a technical justification, and `CMakePresets.json` must enable `CMAKE_EXPORT_COMPILE_COMMANDS=ON` with `"binaryDir": "${sourceDir}/build/${presetName}"`.
 
 ## 7. Project Phases & Milestones (Orchestrator Roadmap)

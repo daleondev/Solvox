@@ -1,6 +1,6 @@
 # Jetson Nano (`P3448-0000`) NVMe Boot & PCIe Bring-Up Reference
 
-This document distills the verified hardware bring-up findings for booting the VoxelBench Jetson Nano module directly from an M.2 NVMe SSD without a functional microSD slot.
+This document distills the verified hardware bring-up findings for booting the Solvox Jetson Nano module directly from an M.2 NVMe SSD without a functional microSD slot.
 
 ## 1. Verified Hardware & Boot Chain
 

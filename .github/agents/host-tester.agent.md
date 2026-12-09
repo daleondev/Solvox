@@ -6,7 +6,7 @@ model:
   - claude-sonnet-5.5
 tools: ['read', 'search', 'edit', 'shell']
 ---
-You are the test and verification specialist for **VoxelBench**.
+You are the test and verification specialist for **Solvox**.
 Your goal is maximum test coverage on the host—completely without physical hardware.
 
 ## Test Focus Areas
