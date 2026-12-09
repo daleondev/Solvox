@@ -13,7 +13,7 @@ namespace lab::lint
 
         auto isLanguageVersionSupported(const clang::LangOptions& language) const -> bool override
         {
-            return language.CPlusPlus;
+            return language.CPlusPlus11;
         }
 
         auto registerMatchers(clang::ast_matchers::MatchFinder* finder) -> void override
