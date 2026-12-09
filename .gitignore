@@ -1,0 +1,40 @@
+/build/
+CMakeUserPresets.json
+
+# IDE and editor state
+.cache/
+.vscode/*
+!.vscode/settings.json
+.idea/
+*.code-workspace
+*.swp
+*.swo
+*~
+
+# Operating-system and temporary files
+.DS_Store
+Thumbs.db
+*.bak
+*.orig
+*.rej
+*.tmp
+
+# CMake and compiler byproducts outside the ignored build tree
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+compile_commands.json
+*.o
+*.obj
+*.a
+*.so
+*.dylib
+*.dll
+*.elf
+*.hex
+*.map
+
+# Python tooling caches
+__pycache__/
+*.py[cod]
+

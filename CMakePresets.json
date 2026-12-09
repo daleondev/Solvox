@@ -1,0 +1,304 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 25,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "stm32-debug",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchains/arm-none-eabi-stm32g431.cmake",
+        "SVX_TARGET_GROUP": "stm32",
+        "SVX_STM32_PLATFORM": "stm32"
+      }
+    },
+    {
+      "name": "stm32-release",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchains/arm-none-eabi-stm32g431.cmake",
+        "SVX_TARGET_GROUP": "stm32",
+        "SVX_STM32_PLATFORM": "stm32"
+      }
+    },
+    {
+      "name": "stm32-host-test",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_COMPILER": "gcc-11",
+        "CMAKE_CXX_COMPILER": "g++-11",
+        "SVX_TARGET_GROUP": "stm32-host-test",
+        "SVX_BUILD_CLANG_TIDY_PLUGIN": "ON"
+      }
+    },
+    {
+      "name": "stm32-sim",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_COMPILER": "gcc-11",
+        "CMAKE_CXX_COMPILER": "g++-11",
+        "SVX_TARGET_GROUP": "stm32-sim",
+        "SVX_STM32_PLATFORM": "sim"
+      }
+    },
+    {
+      "name": "jetson-host-test",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_COMPILER": "gcc-11",
+        "CMAKE_CXX_COMPILER": "g++-11",
+        "SVX_TARGET_GROUP": "jetson-host-test",
+        "SVX_SCANNER_PLATFORM": "jetson",
+        "SVX_CUDA_BACKEND": "cpu_ref",
+        "SVX_BUILD_CLANG_TIDY_PLUGIN": "ON"
+      }
+    },
+    {
+      "name": "jetson-cuda-build",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_COMPILER": "gcc-8",
+        "CMAKE_CXX_COMPILER": "g++-8",
+        "CMAKE_CUDA_HOST_COMPILER": "g++-8",
+        "CMAKE_CUDA_STANDARD": "14",
+        "CMAKE_CUDA_EXTENSIONS": "OFF",
+        "CMAKE_CUDA_ARCHITECTURES": "53",
+        "SVX_TARGET_GROUP": "jetson-cuda-build",
+        "SVX_CUDA_BACKEND": "cuda"
+      }
+    },
+    {
+      "name": "sim-host-test",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_COMPILER": "gcc-11",
+        "CMAKE_CXX_COMPILER": "g++-11",
+        "SVX_TARGET_GROUP": "sim-host-test",
+        "SVX_BUILD_CLANG_TIDY_PLUGIN": "ON"
+      }
+    },
+    {
+      "name": "sil",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_COMPILER": "gcc-11",
+        "CMAKE_CXX_COMPILER": "g++-11",
+        "SVX_TARGET_GROUP": "sil",
+        "SVX_STM32_PLATFORM": "sim",
+        "SVX_SCANNER_PLATFORM": "sim",
+        "SVX_CUDA_BACKEND": "cpu_ref",
+        "SVX_SIM_GUI": "OFF"
+      }
+    },
+    {
+      "name": "jetson-cuda-sim",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_C_COMPILER": "gcc-11",
+        "CMAKE_CXX_COMPILER": "g++-11",
+        "CMAKE_CUDA_HOST_COMPILER": "g++-11",
+        "CMAKE_CUDA_STANDARD": "14",
+        "CMAKE_CUDA_EXTENSIONS": "OFF",
+        "CMAKE_CUDA_ARCHITECTURES": "53-virtual",
+        "SVX_TARGET_GROUP": "jetson-cuda-sim",
+        "SVX_SCANNER_PLATFORM": "sim",
+        "SVX_CUDA_BACKEND": "cuda"
+      }
+    },
+    {
+      "name": "sim-gui",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_C_COMPILER": "gcc-11",
+        "CMAKE_CXX_COMPILER": "g++-11",
+        "SVX_TARGET_GROUP": "sim-gui",
+        "SVX_SIM_GUI": "ON"
+      }
+    },
+    {
+      "name": "desktop-host-test",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_COMPILER": "gcc-11",
+        "CMAKE_CXX_COMPILER": "g++-11",
+        "SVX_TARGET_GROUP": "desktop-host-test",
+        "SVX_BUILD_DESKTOP_QT": "OFF",
+        "SVX_BUILD_CLANG_TIDY_PLUGIN": "ON"
+      }
+    },
+    {
+      "name": "desktop-debug",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_COMPILER": "gcc-11",
+        "CMAKE_CXX_COMPILER": "g++-11",
+        "SVX_QT6_PREFIX": "$env{SVX_QT6_PREFIX}",
+        "SVX_TARGET_GROUP": "desktop",
+        "SVX_BUILD_DESKTOP_QT": "ON"
+      }
+    },
+    {
+      "name": "desktop-release",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_COMPILER": "gcc-11",
+        "CMAKE_CXX_COMPILER": "g++-11",
+        "SVX_QT6_PREFIX": "$env{SVX_QT6_PREFIX}",
+        "SVX_TARGET_GROUP": "desktop",
+        "SVX_BUILD_DESKTOP_QT": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "stm32-debug",
+      "configurePreset": "stm32-debug"
+    },
+    {
+      "name": "stm32-release",
+      "configurePreset": "stm32-release"
+    },
+    {
+      "name": "stm32-host-test",
+      "configurePreset": "stm32-host-test"
+    },
+    {
+      "name": "stm32-sim",
+      "configurePreset": "stm32-sim"
+    },
+    {
+      "name": "jetson-host-test",
+      "configurePreset": "jetson-host-test"
+    },
+    {
+      "name": "jetson-cuda-build",
+      "configurePreset": "jetson-cuda-build"
+    },
+    {
+      "name": "sim-host-test",
+      "configurePreset": "sim-host-test"
+    },
+    {
+      "name": "sil",
+      "configurePreset": "sil"
+    },
+    {
+      "name": "jetson-cuda-sim",
+      "configurePreset": "jetson-cuda-sim"
+    },
+    {
+      "name": "sim-gui",
+      "configurePreset": "sim-gui"
+    },
+    {
+      "name": "desktop-host-test",
+      "configurePreset": "desktop-host-test"
+    },
+    {
+      "name": "desktop-debug",
+      "configurePreset": "desktop-debug"
+    },
+    {
+      "name": "desktop-release",
+      "configurePreset": "desktop-release"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "stm32-host-test",
+      "configurePreset": "stm32-host-test",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "stm32-sim",
+      "configurePreset": "stm32-sim",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "jetson-host-test",
+      "configurePreset": "jetson-host-test",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "sim-host-test",
+      "configurePreset": "sim-host-test",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "sil",
+      "configurePreset": "sil",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "desktop-host-test",
+      "configurePreset": "desktop-host-test",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "desktop-debug",
+      "configurePreset": "desktop-debug",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
+    }
+  ]
+}
+
