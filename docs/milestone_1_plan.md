@@ -57,13 +57,13 @@ Establish a single, version-pinned Linux container image used identically by loc
 1. **Base OS & Core Build Tooling:**
    * Base image: Ubuntu `22.04` or `24.04` LTS pinned by tag/digest (`DEBIAN_FRONTEND=noninteractive`).
    * Host compiler: **GCC 11 / G++ 11** (`gcc-11`, `g++-11`, set via `update-alternatives` or explicit `CC=gcc-11` / `CXX=g++-11` so `jetson-host-test`, `stm32-host-test`, and `desktop-host-test` compile under GCC 11 as specified in §3/§5).
-   * Build & test tools: `cmake` (≥ 3.24 for `CMakePresets.json` v6), `ninja-build`, `git`, `python3`, `python3-pip` / `cmakelang` (`cmake-format` matching `.cmake-format.json`), `pkg-config`, `ca-certificates`, `gnupg`.
+   * Build & test tools: `cmake` (≥ 3.25 for `CMakePresets.json` v6), `ninja-build`, `git`, `python3`, `python3-pip` / `cmakelang` (`cmake-format` matching `.cmake-format.json`), `pkg-config`, and `ca-certificates`.
    * Unit test framework: `libgtest-dev` and `libgmock-dev` (or a pre-built system install of GoogleTest/GoogleMock ≥ 1.12 so `find_package(GTest CONFIG REQUIRED)` / `find_package(GTest REQUIRED)` works offline inside CI without `FetchContent` network fetches).
 2. **ARM Bare-Metal Toolchain (`firmware/stm32`):**
    * Install `gcc-arm-none-eabi`, `binutils-arm-none-eabi`, `libnewlib-arm-none-eabi`, and `libstdc++-arm-none-eabi-newlib` (must support `-std=c++20`, `cortex-m4`, `fpv4-sp-d16`, `-mfloat-abi=hard`).
    * Export or document the deterministic ARM sysroot path (e.g., `ARM_NONE_EABI_SYSROOT=/usr/lib/arm-none-eabi`, verifiable via `arm-none-eabi-gcc -print-sysroot` or `-print-file-name=include`) for `clang-tidy` cross-target linting (`--extra-arg=--sysroot=...`).
 3. **Pinned LLVM/Clang Installation & `tools/clang-tidy/CMakeLists.txt` Compatibility (CRITICAL):**
-   * Install a **single pinned LLVM major.minor.patch release** (recommended: **LLVM 19** via `apt.llvm.org`, e.g., `19.1.*`, because root `.clang-tidy` references `cppcoreguidelines-pro-bounds-avoid-unchecked-container-access` and `cuda_core/.clang-tidy` references `modernize-use-std-print`, and `.clang-format` sets `Standard: Latest`):
+   * Install the **Ubuntu-native LLVM 19.1.1 package set** (package epoch/version **`1:19.1.1-1ubuntu1~24.04.2`**) as a single pinned toolchain, because root `.clang-tidy` references `cppcoreguidelines-pro-bounds-avoid-unchecked-container-access`, `cuda_core/.clang-tidy` references `modernize-use-std-print`, and `.clang-format` sets `Standard: Latest`:
      * `clang-19`, `clang-format-19`, `clang-tidy-19`, `llvm-19-dev`, `libclang-19-dev`, `libclang-cpp19-dev`.
    * Satisfy every discovery invariant in `tools/clang-tidy/CMakeLists.txt`:
      * `/usr/lib/llvm-19/bin` MUST simultaneously contain `llvm-config`, `clang-tidy`, and `run-clang-tidy`.
@@ -430,6 +430,30 @@ grep -c "Ubuntu 18.04" m1_ttys0.log                # Expect >= 10 (or login bann
 
 ---
 
+### Step 8: DevContainer Build & Verification Skill (`.github/skills/solvox-devcontainer/SKILL.md`)
+
+#### Objective & Rationale
+Once the DevContainer image, `CMakePresets.json`, skeleton targets, `custom-style.so` `clang-tidy` invocations, ARM size/`nm` checks, and decoupling grep gates are finalized and verified in Steps 1–6, codify the exact tested workflow into a repository-local Copilot Agent Skill so agents and developers invoke the container consistently in Milestones 2–11.
+
+#### Files / Artifacts to Create or Update
+* `.github/skills/solvox-devcontainer/SKILL.md`
+
+#### Key Technical Details & Constraints
+1. Document the exact verified `docker build` command and `docker run --rm -u $(id -u):$(id -g)` invocation, including the workspace mount and any required working-directory, host-user, or environment flags for `solvox-devcontainer:m1`.
+2. List the configure, build, and `ctest` commands for the applicable M1 presets, using the root `CMakePresets.json` workflows rather than ad-hoc CMake cache flags.
+3. Include the ARM `arm-none-eabi-size` command and the zero-heap `arm-none-eabi-nm` symbol check for the `stm32-debug` image.
+4. Include the exact `clang-format`, `cmake-format`, and `clang-tidy --load=.../custom-style.so` commands, including ARM cross-target `--sysroot` and `-isystem` arguments required for the `stm32-debug` compilation database.
+5. Include the verbatim architectural decoupling and SIL grep gates from `.github/copilot-instructions.md` §5.
+6. Follow the repository skill structure demonstrated by `.github/skills/solvox-gitflow/SKILL.md`, including YAML front matter and task-oriented, copy-pasteable command sections.
+
+#### Verification Command(s) / Done Criteria
+```bash
+test -f .github/skills/solvox-devcontainer/SKILL.md
+```
+* **Done Criteria:** The skill file exists under `.github/skills/`, follows the `solvox-gitflow` repository skill structure, and every documented command is verified against the `solvox-devcontainer:m1` image.
+
+---
+
 ## 3. Dependency & Parallelization Map
 
 ### 3.1 Execution Graph
@@ -453,6 +477,9 @@ Track A: Software, Build System & CI (Host / Cloud — Zero Solvox Hardware Need
                              |
                              v
   [Step 6: .github/workflows/ci.yml + 2 Negative Failure Runs + Green PR]
+                             |
+                             v
+  [Step 8: Repository-Local DevContainer Build & Verification Skill]
                              \
                               \
 Track B: Hardware Bring-Up     \
@@ -474,6 +501,7 @@ Track B: Hardware Bring-Up     \
 | **Step 5** (`custom-style.so` `clang-tidy` & format sweep) | Steps 1, 3, 4 | **Step 7** (Hardware) | Runs across combined Step 3 + Step 4 tree |
 | **Step 6** (`ci.yml` + negative tests) | Steps 1–5 | **Step 7** (Hardware) | Executes on the PR into `develop` alongside `branch-policy.yml` |
 | **Step 7** (P3449 DevKit QSPI → NVMe ≥ 10 cold boots) | Stock L4T R32.7.6 host + P3449 DevKit (**no software dependency on Steps 1–6**) | **Steps 1–6** (100% independent from Day 1) | Dedicated PR (`docs(jetson): record M1 P3449 QSPI flash and 10x NVMe cold-boot verification`) or included in the closing M1 PR |
+| **Step 8** (`solvox-devcontainer` skill) | Steps 1–6 | **Step 7** (Hardware) | Final Step; codify only commands already verified inside `solvox-devcontainer:m1` |
 
 ---
 
