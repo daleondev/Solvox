@@ -1,0 +1,9 @@
+InheritParentConfig: true
+# FreeRTOS static OSAL: static TCB/stack/queue storage and FreeRTOS C macros (portYIELD_FROM_ISR, pdFALSE, casts).
+Checks: >
+  -cppcoreguidelines-avoid-non-const-global-variables,
+  -cppcoreguidelines-pro-type-cstyle-cast,
+  -performance-no-int-to-ptr
+CheckOptions:
+  - key: cppcoreguidelines-avoid-do-while.IgnoreMacros
+    value: true

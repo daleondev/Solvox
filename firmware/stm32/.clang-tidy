@@ -1,0 +1,13 @@
+InheritParentConfig: true
+# -fno-rtti is mandatory on STM32, so dynamic_cast is unavailable and static_cast downcasts are required.
+Checks: >
+  -cppcoreguidelines-pro-type-static-cast-downcast
+CheckOptions:
+  - key: readability-identifier-naming.FunctionIgnoredRegexp
+    value: "^([A-Za-z0-9_]+_IRQHandler|[A-Za-z]+_Handler|SystemInit|__retarget_lock_[a-z_]+)$"
+  - key: readability-identifier-naming.MacroDefinitionIgnoredRegexp
+    value: "^(config|INCLUDE_)[A-Za-z0-9_]+$"
+  - key: cppcoreguidelines-macro-usage.AllowedRegexp
+    value: "^(DEBUG_.*|config[A-Za-z0-9_]+|INCLUDE_[A-Za-z0-9_]+)$"
+  - key: bugprone-reserved-identifier.AllowedIdentifiers
+    value: "^__lock.*$;^__retarget_lock_.*$"

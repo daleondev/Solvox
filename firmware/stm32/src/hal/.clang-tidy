@@ -1,0 +1,7 @@
+InheritParentConfig: true
+# Bare-metal HAL: MMIO peripheral register casts, CMSIS macros (GPIOA/TIM2/DMA1_Channel1), and static DMA/ISR buffers.
+Checks: >
+  -cppcoreguidelines-pro-type-reinterpret-cast,
+  -cppcoreguidelines-pro-type-cstyle-cast,
+  -performance-no-int-to-ptr,
+  -cppcoreguidelines-avoid-non-const-global-variables
