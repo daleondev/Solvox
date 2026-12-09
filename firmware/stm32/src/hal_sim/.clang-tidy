@@ -1,0 +1,8 @@
+InheritParentConfig: true
+# Host POSIX SIL HAL: static emulated-peripheral state (mirrors hal_stm32 static DMA/ISR buffers),
+# POSIX variadic APIs (fcntl/open/ioctl), sockaddr/CMSG casts and epoll_event.data union access.
+Checks: >
+  -cppcoreguidelines-avoid-non-const-global-variables,
+  -cppcoreguidelines-pro-type-vararg,
+  -cppcoreguidelines-pro-type-reinterpret-cast,
+  -cppcoreguidelines-pro-type-union-access
