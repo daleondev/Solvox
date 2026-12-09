@@ -86,22 +86,32 @@ gh pr create \
 
 ### Fetch all review threads on PR `<PR_NUMBER>`
 
+Use `--paginate` with `$endCursor` so PRs with many review threads are fetched completely before triage and final confirmation:
+
 ```bash
-gh api graphql \
+gh api graphql --paginate \
   -F owner='daleondev' \
   -F repo='Solvox' \
   -F pr=<PR_NUMBER> \
   -f query='
-query($owner: String!, $repo: String!, $pr: Int!) {
+query($owner: String!, $repo: String!, $pr: Int!, $endCursor: String) {
   repository(owner: $owner, name: $repo) {
     pullRequest(number: $pr) {
-      reviewThreads(first: 50) {
+      reviewThreads(first: 100, after: $endCursor) {
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
         nodes {
           id
           isResolved
           path
           line
-          comments(first: 20) {
+          comments(first: 100) {
+            pageInfo {
+              hasNextPage
+              endCursor
+            }
             nodes {
               databaseId
               author { login }
@@ -114,6 +124,8 @@ query($owner: String!, $repo: String!, $pr: Int!) {
   }
 }'
 ```
+
+If any thread reports `comments.pageInfo.hasNextPage == true`, paginate its remaining comments with `node(id: $threadId) { ... on PullRequestReviewThread { comments(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes { databaseId author { login } body } } } }` before triaging.
 
 ### Triage and fix
 
@@ -188,17 +200,13 @@ git branch -d <branch> 2>/dev/null || true
    git checkout -b release/vX.Y.Z
    ```
 
-2. Apply any final release metadata/changelog bumps (commit with the `Co-authored-by` trailer if changed).
-
-3. Create an annotated release tag and push both the branch and the tag (note `v*` tags are protected once pushed):
+2. Apply any final release metadata/changelog bumps (commit with the `Co-authored-by` trailer if changed) and push the release branch **without** tagging yet:
 
    ```bash
-   git tag -a vX.Y.Z -m "Release vX.Y.Z"
    git push -u origin release/vX.Y.Z
-   git push origin vX.Y.Z
    ```
 
-4. Open the release PR targeting `main`:
+3. Open the release PR targeting `main`:
 
    ```bash
    gh pr create \
@@ -208,13 +216,27 @@ git branch -d <branch> 2>/dev/null || true
      --body "Release vX.Y.Z from develop."
    ```
 
-5. Address/resolve any review threads, wait for required checks, and merge into `main`:
+   > **Note:** `enforce-release-to-main` will initially fail until `vX.Y.Z` points to the PR head. Do **not** push the `vX.Y.Z` tag until all review fixes are complete, because `v*` tags are immutable and any subsequent commit on `release/vX.Y.Z` would move `HEAD` past the tag.
+
+4. Address any review findings on `release/vX.Y.Z`, push fixes, and resolve all review threads.
+
+5. Once the release PR head is final, create and push the immutable annotated tag `vX.Y.Z` on `HEAD`, then re-run the `enforce-release-to-main` check (pushing a tag does not trigger `pull_request: synchronize`):
+
+   ```bash
+   git tag -a vX.Y.Z -m "Release vX.Y.Z"
+   git push origin vX.Y.Z
+   gh run rerun <ENFORCE_RELEASE_RUN_ID>
+   ```
+
+   If a fix is ever needed *after* `vX.Y.Z` has already been pushed, cut a new patch release branch `release/vX.Y.(Z+1)` and tag `vX.Y.(Z+1)` instead of moving the protected tag.
+
+6. Wait for all required checks to pass, then merge into `main`:
 
    ```bash
    gh pr merge <RELEASE_PR_NUMBER> --merge
    ```
 
-6. If release-only fixes were committed on `release/vX.Y.Z`, back-merge into `develop` via PR:
+7. If release-only fixes were committed on `release/vX.Y.Z`, back-merge into `develop` via PR:
 
    ```bash
    gh pr create \
