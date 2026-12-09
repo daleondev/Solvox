@@ -19,7 +19,8 @@ Checks: >
   -cppcoreguidelines-pro-bounds-avoid-unchecked-container-access
 
 WarningsAsErrors: "*"
-HeaderFilterRegex: '^(.*/)?firmware/(shared/protocol|stm32/src|jetson/(scanner_app|cuda_core))/.*'
+HeaderFilterRegex: '^(.*/)?(firmware/(shared/protocol|stm32/src|jetson/(scanner_app|cuda_core))|shared/desktop_api|apps/desktop_client/src)/.*'
+ExcludeHeaderFilterRegex: '^(.*/)?build/.*'
 CheckOptions:
   - key: cppcoreguidelines-macro-usage.AllowedRegexp
     value: "^(DEBUG_.*|SVX_[A-Z0-9_]+)$"

@@ -1,0 +1,9 @@
+InheritParentConfig: true
+# Suppress GoogleTest/GoogleMock macro noise (TEST(), MOCK_METHOD, and test literals).
+Checks: >
+  -cppcoreguidelines-avoid-non-const-global-variables,
+  -cppcoreguidelines-owning-memory,
+  -cppcoreguidelines-avoid-magic-numbers,
+  -readability-magic-numbers,
+  -readability-function-cognitive-complexity,
+  -cppcoreguidelines-special-member-functions
