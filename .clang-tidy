@@ -19,7 +19,7 @@ Checks: >
   -cppcoreguidelines-pro-bounds-avoid-unchecked-container-access
 
 WarningsAsErrors: "*"
-HeaderFilterRegex: '^(.*/)?(firmware/(shared/protocol|stm32/src|jetson/(scanner_app|cuda_core))|shared/desktop_api|apps/desktop_client/src)/.*'
+HeaderFilterRegex: '^(.*/)?(firmware/(shared/protocol|stm32/src|jetson/(scanner_app|cuda_core))|shared/(desktop_api|sim_api)|apps/desktop_client/src|sim/(core|world|d415|apps|gui))/.*'
 ExcludeHeaderFilterRegex: '^(.*/)?build/.*'
 CheckOptions:
   - key: cppcoreguidelines-macro-usage.AllowedRegexp
