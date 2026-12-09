@@ -1,0 +1,43 @@
+name: Enforce Release Policy on main
+
+on:
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - reopened
+      - synchronize
+      - edited
+
+permissions:
+  contents: read
+
+jobs:
+  enforce-release-to-main:
+    name: enforce-release-to-main
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate release branch name
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          if [[ ! "$HEAD_REF" =~ ^release/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::PRs into 'main' must come from a 'release/vX.Y.Z' branch (got '$HEAD_REF')."
+            exit 1
+          fi
+          echo "EXPECTED_TAG=${HEAD_REF#release/}" >> "$GITHUB_ENV"
+
+      - name: Checkout PR head with tags
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      - name: Verify matching SemVer tag on PR head
+        run: |
+          if ! git tag --points-at HEAD | grep -qxF "$EXPECTED_TAG"; then
+            echo "::error::Tag '$EXPECTED_TAG' must exist and point to PR head commit $(git rev-parse --short HEAD) before merging into 'main'."
+            exit 1
+          fi
+          echo "Verified release branch '${GITHUB_HEAD_REF}' with matching tag '$EXPECTED_TAG' on $(git rev-parse --short HEAD)."

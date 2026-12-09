@@ -52,4 +52,4 @@ Run the appropriate checks from the repository root (`CMakePresets.json`) after 
 - `develop` is the default integration branch; `main` holds tagged production releases only.
 - **No direct commits** to `main` or `develop` (enforced by GitHub branch rules).
 - Every new feature or fix must be developed on a dedicated branch (`feature/<name>` or `fix/<name>`) branched from `develop` and merged back into `develop` via a Pull Request.
-- Releases are cut on a `release/vX.Y.Z` branch created from `develop`, tagged (`vX.Y.Z`), and merged into `main` (and back-merged into `develop` if release fixes were added) via Pull Request.
+- Releases are cut on a `release/vX.Y.Z` branch created from `develop`, tagged (`vX.Y.Z`), and merged into `main` (and back-merged into `develop` if release fixes were added) via Pull Request. PRs into `main` are enforced by the `enforce-release-to-main` GitHub Actions required status check, which requires a `release/vX.Y.Z` head branch with a matching `vX.Y.Z` git tag pointing to the PR head commit.
