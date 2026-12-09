@@ -1,11 +1,12 @@
-#include "app/version.hpp"
-#include "hal/hal_system.hpp"
+#include "app/firmware_runner.hpp"
+#include "hal_factory.hpp"
+#include "osal_factory.hpp"
 
 int main()
 {
-    svx::stm32::hal::initSystem();
-    const auto version{ svx::stm32::app::firmwareVersion() };
-    static_cast<void>(version);
-    svx::stm32::hal::idleWait();
+    auto& hal{ svx::stm32::hal::HalFactory::create() };
+    auto& osal{ svx::stm32::osal::OsalFactory::create() };
+    static svx::stm32::app::FirmwareRunner runner{ hal, osal };
+    runner.run();
     return 0;
 }

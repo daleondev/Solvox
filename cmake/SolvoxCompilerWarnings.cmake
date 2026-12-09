@@ -9,6 +9,7 @@ function(svx_apply_stm32_flags target)
     target_compile_options(
         ${target}
         PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>
+                $<$<COMPILE_LANGUAGE:CXX>:-fno-threadsafe-statics>
                 -fno-exceptions
                 -ffunction-sections
                 -fdata-sections

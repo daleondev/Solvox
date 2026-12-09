@@ -52,7 +52,7 @@ namespace
         InterruptHandler sysTick{ nullptr };
     };
 
-    constexpr std::size_t K_VECTOR_TABLE_SIZE{ 64U };
+    constexpr auto K_VECTOR_TABLE_SIZE{ std::size_t{ 64U } };
 
     extern "C" [[gnu::section(".isr_vector"), gnu::used]] const VectorTable ISR_VECTOR{
         .initialStackPointer = &stackEnd[0],
@@ -116,13 +116,13 @@ void Reset_Handler() noexcept
     __asm volatile("dsb 0xF" ::: "memory");
     __asm volatile("isb 0xF" ::: "memory");
 
-    const std::uint32_t* source{ &DATA_LOAD_START[0] };
-    for (std::uint32_t* destination{ &dataStart[0] }; destination < &dataEnd[0]; ++destination) {
+    const auto* source{ &DATA_LOAD_START[0] };
+    for (auto* destination{ &dataStart[0] }; destination < &dataEnd[0]; ++destination) {
         *destination = *source;
         ++source;
     }
 
-    for (std::uint32_t* destination{ &bssStart[0] }; destination < &bssEnd[0]; ++destination) {
+    for (auto* destination{ &bssStart[0] }; destination < &bssEnd[0]; ++destination) {
         *destination = 0U;
     }
 
