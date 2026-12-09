@@ -21,6 +21,8 @@ if(NOT IS_DIRECTORY "${ARM_NONE_EABI_SYSROOT}")
     message(FATAL_ERROR "ARM_NONE_EABI_SYSROOT directory does not exist: ${ARM_NONE_EABI_SYSROOT}")
 endif()
 
+list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES ARM_NONE_EABI_SYSROOT)
+
 set(CMAKE_FIND_ROOT_PATH "${ARM_NONE_EABI_SYSROOT}")
 
 set(_stm32_cortex_m4f_flags "-mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard")

@@ -1,26 +1,26 @@
-
 # Optional override; empty means automatic selection.
-set(CLANG_TOOLCHAIN_BIN_DIR "" CACHE PATH
-    "Directory containing matching clang-tidy and llvm-config"
+set(CLANG_TOOLCHAIN_BIN_DIR
+    ""
+    CACHE PATH "Directory containing matching clang-tidy and llvm-config"
 )
 
 # Find available LLVM/Clang installations.
 if(CLANG_TOOLCHAIN_BIN_DIR)
     set(_candidates "${CLANG_TOOLCHAIN_BIN_DIR}")
 else()
-    file(GLOB _versioned_bins LIST_DIRECTORIES TRUE
-        "/usr/lib/llvm*/bin"
-        "/opt/llvm*/bin"
+    file(
+        GLOB _versioned_bins
+        LIST_DIRECTORIES TRUE
+        "/usr/lib/llvm*/bin" "/opt/llvm*/bin"
     )
 
-    list(SORT _versioned_bins
-        COMPARE NATURAL ORDER DESCENDING
+    list(
+        SORT _versioned_bins
+        COMPARE NATURAL
+        ORDER DESCENDING
     )
 
-    set(_candidates
-        "/usr/bin"
-        ${_versioned_bins}
-    )
+    set(_candidates "/usr/bin" ${_versioned_bins})
 endif()
 
 # Select the first complete, version-compatible installation.
@@ -29,7 +29,8 @@ unset(_selected_bin)
 foreach(_bin IN LISTS _candidates)
     if(NOT EXISTS "${_bin}/llvm-config"
        OR NOT EXISTS "${_bin}/clang-tidy"
-       OR NOT EXISTS "${_bin}/run-clang-tidy")
+       OR NOT EXISTS "${_bin}/run-clang-tidy"
+    )
         continue()
     endif()
 
@@ -46,13 +47,9 @@ foreach(_bin IN LISTS _candidates)
         continue()
     endif()
 
-    get_filename_component(_clang_cmake
-        "${_llvm_cmake}/../clang"
-        ABSOLUTE
-    )
+    get_filename_component(_clang_cmake "${_llvm_cmake}/../clang" ABSOLUTE)
 
-    if(NOT EXISTS "${_llvm_cmake}/LLVMConfig.cmake"
-       OR NOT EXISTS "${_clang_cmake}/ClangConfig.cmake")
+    if(NOT EXISTS "${_llvm_cmake}/LLVMConfig.cmake" OR NOT EXISTS "${_clang_cmake}/ClangConfig.cmake")
         continue()
     endif()
 
@@ -83,11 +80,7 @@ foreach(_bin IN LISTS _candidates)
     endif()
 
     # Extract full LLVM version from clang-tidy output.
-    string(REGEX MATCH
-        "LLVM version[ \t]+([0-9]+\\.[0-9]+\\.[0-9]+)"
-        _tidy_match
-        "${_tidy_version}"
-    )
+    string(REGEX MATCH "LLVM version[ \t]+([0-9]+\\.[0-9]+\\.[0-9]+)" _tidy_match "${_tidy_version}")
 
     if(NOT _tidy_match)
         continue()
@@ -105,23 +98,35 @@ foreach(_bin IN LISTS _candidates)
 endforeach()
 
 if(NOT _selected_bin)
-    message(FATAL_ERROR
-        "No matching LLVM/Clang development toolchain found"
-    )
+    message(FATAL_ERROR "No matching LLVM/Clang development toolchain found")
 endif()
 
 # Prevent stale paths from previous CMake configurations.
-set(LLVM_DIR "${_llvm_cmake}" CACHE PATH
-    "Selected LLVM CMake configuration" FORCE
+set(LLVM_DIR
+    "${_llvm_cmake}"
+    CACHE PATH "Selected LLVM CMake configuration" FORCE
 )
 
-set(Clang_DIR "${_clang_cmake}" CACHE PATH
-    "Selected Clang CMake configuration" FORCE
+set(Clang_DIR
+    "${_clang_cmake}"
+    CACHE PATH "Selected Clang CMake configuration" FORCE
 )
 
 # Load matching LLVM/Clang development packages.
-find_package(LLVM "${_llvm_version}" EXACT REQUIRED CONFIG)
-find_package(Clang "${_llvm_version}" EXACT REQUIRED CONFIG)
+find_package(
+    LLVM
+    "${_llvm_version}"
+    EXACT
+    REQUIRED
+    CONFIG
+)
+find_package(
+    Clang
+    "${_llvm_version}"
+    EXACT
+    REQUIRED
+    CONFIG
+)
 
 message(STATUS "LLVM version: ${LLVM_PACKAGE_VERSION}")
 message(STATUS "LLVM config: ${LLVM_DIR}")
@@ -140,28 +145,16 @@ set(RUN_CLANG_TIDY_EXECUTABLE
 )
 
 # Build custom clang-tidy plugin.
-add_library(custom-style MODULE
-    BraceInitializationCheck.cpp
-)
+add_library(custom-style MODULE BraceInitializationCheck.cpp)
 
 if(NOT LLVM_ENABLE_RTTI)
     target_compile_options(custom-style PRIVATE -fno-rtti)
 endif()
 
-target_compile_features(custom-style PRIVATE
-    cxx_std_20
-)
+target_compile_features(custom-style PRIVATE cxx_std_20)
 
-target_include_directories(custom-style SYSTEM PRIVATE
-    ${LLVM_INCLUDE_DIRS}
-    ${CLANG_INCLUDE_DIRS}
-)
+target_include_directories(custom-style SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS} ${CLANG_INCLUDE_DIRS})
 
-target_link_libraries(custom-style PRIVATE
-    clang-cpp
-    LLVM
-)
+target_link_libraries(custom-style PRIVATE clang-cpp LLVM)
 
-set_target_properties(custom-style PROPERTIES
-    PREFIX ""
-)
+set_target_properties(custom-style PROPERTIES PREFIX "")

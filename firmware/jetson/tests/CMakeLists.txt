@@ -1,0 +1,7 @@
+find_package(GTest REQUIRED)
+
+add_executable(test_jetson_smoke test_jetson_smoke.cpp)
+svx_apply_host_cxx20_flags(test_jetson_smoke)
+target_link_libraries(test_jetson_smoke PRIVATE GTest::gtest_main svx_cuda_core_cpuref svx_scanner_app)
+
+add_test(NAME jetson_smoke COMMAND test_jetson_smoke)

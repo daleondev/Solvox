@@ -1,8 +1,14 @@
 function(svx_apply_stm32_flags target)
+    target_compile_features(${target} PRIVATE cxx_std_20)
+    set_target_properties(
+        ${target}
+        PROPERTIES CXX_EXTENSIONS OFF
+                   CXX_STANDARD 20
+                   CXX_STANDARD_REQUIRED ON
+    )
     target_compile_options(
         ${target}
-        PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-std=c++20>
-                $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>
+        PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>
                 -fno-exceptions
                 -ffunction-sections
                 -fdata-sections

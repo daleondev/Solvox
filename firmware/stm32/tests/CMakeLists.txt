@@ -1,0 +1,8 @@
+find_package(GTest REQUIRED)
+
+add_executable(svx_stm32_app_smoke_test test_app_smoke.cpp)
+target_link_libraries(svx_stm32_app_smoke_test PRIVATE GTest::gtest_main svx_stm32_app)
+svx_apply_host_cxx20_flags(svx_stm32_app_smoke_test)
+
+include(GoogleTest)
+gtest_discover_tests(svx_stm32_app_smoke_test)

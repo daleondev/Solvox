@@ -82,6 +82,18 @@ if((SVX_TARGET_GROUP STREQUAL "stm32-sim" OR SVX_TARGET_GROUP STREQUAL "sil") AN
     message(FATAL_ERROR "${SVX_TARGET_GROUP} requires SVX_STM32_PLATFORM=sim")
 endif()
 
+if((SVX_TARGET_GROUP STREQUAL "jetson-cuda-build" OR SVX_TARGET_GROUP STREQUAL "jetson-cuda-sim")
+   AND NOT SVX_CUDA_BACKEND STREQUAL "cuda"
+)
+    message(FATAL_ERROR "${SVX_TARGET_GROUP} requires SVX_CUDA_BACKEND=cuda")
+endif()
+
+if((SVX_TARGET_GROUP STREQUAL "sil" OR SVX_TARGET_GROUP STREQUAL "jetson-cuda-sim")
+   AND NOT SVX_SCANNER_PLATFORM STREQUAL "sim"
+)
+    message(FATAL_ERROR "${SVX_TARGET_GROUP} requires SVX_SCANNER_PLATFORM=sim")
+endif()
+
 if(SVX_CUDA_BACKEND STREQUAL "cuda" AND NOT (SVX_TARGET_GROUP STREQUAL "jetson-cuda-build"
                                              OR SVX_TARGET_GROUP STREQUAL "jetson-cuda-sim")
 )
@@ -137,12 +149,6 @@ endif()
 if(SVX_BUILD_DESKTOP_QT AND NOT SVX_TARGET_GROUP STREQUAL "desktop")
     message(FATAL_ERROR "SVX_BUILD_DESKTOP_QT is only valid for the desktop target group")
 endif()
-
-# Keep CMake's compile-command database available while Step 3/4 domain sources
-# have not yet been created. Domain CMake files will add the real target units.
-set(_svx_compile_commands_probe "${CMAKE_CURRENT_BINARY_DIR}/svx_compile_commands_probe.c")
-file(WRITE "${_svx_compile_commands_probe}" "int svx_compile_commands_probe(void) { return 0; }\n")
-add_library(svx_compile_commands_probe OBJECT EXCLUDE_FROM_ALL "${_svx_compile_commands_probe}")
 
 if(SVX_TARGET_GROUP STREQUAL "stm32"
    OR SVX_TARGET_GROUP STREQUAL "stm32-host-test"
