@@ -1,5 +1,7 @@
 # Project Specification: Autonomous 3D Scanning & CAD Inspection Station (Project "Solvox")
 
+> **Living document:** This specification is the single source of truth and is refined iteratively. Module internals may evolve freely within a milestone; cross-module contracts and system-level decisions evolve under the controlled process in §8 and are updated here in the same PR. Roadmap: §7.
+
 ## 1. Project Goal & Value Proposition
 
 Development of a standalone desktop 3D scanning and reverse-engineering station based on existing hardware (NVIDIA Jetson Nano module + Intel RealSense D415) and a custom-designed 4-layer carrier PCB with an integrated real-time motion controller (STM32G431).
@@ -77,7 +79,7 @@ Beyond the on-device OLED + rotary encoder UI, all operator interaction (scan co
 
 ## 3. Software Domains & Architectural Boundaries
 
-The project consists of **2 target firmware projects** (`firmware/stm32/`, `firmware/jetson/`) and **1 native desktop application** (`apps/desktop_client/`), organized into **5 software domains**, plus **2 shared interface contracts**: `firmware/shared/protocol/` (Jetson ↔ STM32 SPI) and `shared/desktop_api/` (PC ↔ Jetson TCP). Agents may only cross domain boundaries through the defined interface contracts.
+The project consists of **2 target firmware projects** (`firmware/stm32/`, `firmware/jetson/`) and **1 native desktop application** (`apps/desktop_client/`), organized into **5 software domains**, plus **2 shared interface contracts**: `firmware/shared/protocol/` (Jetson ↔ STM32 SPI) and `shared/desktop_api/` (PC ↔ Jetson TCP). Agents may only cross domain boundaries through the defined interface contracts. The contracts themselves may evolve under §8.3; module internals described below are reference designs that may be refined under §8.2.
 
 ### Domain A: STM32G431 Firmware (`firmware/stm32/`)
 
@@ -200,9 +202,10 @@ solvox/
 ├── .clang-tidy                    # Root static analysis config (with domain-specific nested overrides)
 ├── .cmake-format.json             # Repository-wide CMake formatting rules
 ├── CMakePresets.json              # Root presets: stm32-debug, stm32-release, stm32-host-test, stm32-sim, jetson-host-test, jetson-cuda-build, sim-host-test, sil, jetson-cuda-sim, sim-gui, desktop-host-test, desktop-debug, desktop-release
-├── .devcontainer/                 # Reproducible build environment (arm-none-eabi, CMake, Ninja, pinned clang-format & clang-tidy)
+├── .devcontainer/                 # Reproducible build environment = CI image (arm-none-eabi, CMake, Ninja, GCC 11, pinned clang-format & clang-tidy, GoogleTest/GoogleMock)
 ├── .github/
 │   ├── copilot-instructions.md    # Global project rules & verification commands
+│   ├── workflows/                 # ci.yml (preset build/test, format/tidy, decoupling/SIL grep gates, Tier 2 Docker), branch-policy.yml
 │   └── agents/                    # embedded-lead, architect, implementer, host-tester, embedded-reviewer
 ├── tools/
 │   ├── clang-tidy/                # Custom clang-tidy plugin (custom-style)
@@ -254,29 +257,229 @@ Every code change made by agents must be automatically verifiable without physic
    * **Qt build (requires Qt ≥ 6.5 via `SVX_QT6_PREFIX`):** `cmake --build --preset desktop-debug && ctest --preset desktop-debug --output-on-failure` (QtTest view-model tests with `QT_QPA_PLATFORM=offscreen`), plus `cmake --build --preset desktop-debug --target all_qmllint` and `qmlformat -i` on modified `.qml` files.
    * **Decoupling gate:** `grep -rEn '#include .*(cuda_core|librealsense2|spidev|gpiod|firmware/)' apps/ shared/desktop_api/` and `grep -rEn '#include <Q' firmware/` must both return nothing; additionally `grep -rEn 'sim_api|hal_sim' firmware/stm32/src/app firmware/stm32/src/osal firmware/stm32/src/hal firmware/stm32/src/hal_stm32 firmware/jetson/scanner_app/src/platform/jetson apps/` and `grep -rEn '#include .*(firmware/|apps/)' sim/ shared/sim_api/` must return nothing.
 6. **Formatting & Static Analysis (All Modified C/C++ Files):** Run `clang-format -i` on all modified C/C++/CUDA files (including `.cu`/`.cuh`) and `clang-tidy` against the preset compile database (`build/stm32-host-test`, `build/stm32-debug` with `--extra-arg=--sysroot=<arm-none-eabi-sysroot>` for `src/{hal_stm32,osal}`, `build/stm32-sim` for `src/{hal,hal_sim,osal}`, `build/sim-host-test` for `sim/` and `shared/sim_api/`, `build/sil` for `scanner_app/src/platform/sim/`, `build/jetson-host-test`, `build/desktop-host-test` for `shared/desktop_api` and `apps/desktop_client/src/core`, or `build/desktop-debug` for `apps/desktop_client/src/qt` after a full build so MOC/QML type-registration headers exist, loading `custom-style.so` when built). `.cu`/`.cuh` files use `clang-format` + Tier 2 `nvcc` compile gate only (no `clang-tidy`); `cuda_core` CPU-reference targets build with `CXX_STANDARD 14`, and `scanner_app`/tests include `cuda_core/include` as `SYSTEM` so `cuda_core_api.h` is linted under `cuda_core`'s C++14 config. Generated Qt sources (`*_autogen/`, `moc_*`, `qrc_*`, `*_qmltyperegistrations.cpp`) are never linted (`ExcludeHeaderFilterRegex` excludes `build/`). Zero `clang-tidy` warnings are required (`WarningsAsErrors: "*"`), `// NOLINT` suppressions are permitted only when naming specific check(s) with a technical justification, and `CMakePresets.json` (`stm32-host-test`, `stm32-debug`, `stm32-sim`, `jetson-host-test`, `sim-host-test`, `sil`, `jetson-cuda-sim`, `desktop-host-test`, `desktop-debug`, `desktop-release`) must enable `CMAKE_EXPORT_COMPILE_COMMANDS=ON` with `"binaryDir": "${sourceDir}/build/${presetName}"`.
-7. **SIL (development-only, Tier S):** `cmake --build --preset stm32-sim && ctest --preset stm32-sim --output-on-failure` (firmware on FreeRTOS POSIX port vs. gtest SPI master/fake plant) whenever `firmware/stm32`, `firmware/shared/protocol`, or `shared/sim_api` changes; `cmake --build --preset sim-host-test && ctest --preset sim-host-test --output-on-failure` for `sim/`/`shared/sim_api`; `cmake --build --preset sil && ctest --preset sil -L sil-e2e --output-on-failure` (GPU-free, Qt-free, CPU-reference end-to-end: handshake/heartbeat, stop-and-go scan with ground-truth frame-discard check, E-stop, power-button shutdown, USB-trust vs LAN pairing, SPI fault injection, homing). `jetson-cuda-sim` and `sim-gui` are manual only. Standard PR CI stays GPU-free and needs no desktop graphics stack.
+7. **SIL (development-only, Tier S):** `cmake --build --preset stm32-sim && ctest --preset stm32-sim --output-on-failure` (firmware on FreeRTOS POSIX port vs. gtest SPI master/fake plant) whenever `firmware/stm32`, `firmware/shared/protocol`, or `shared/sim_api` changes; `cmake --build --preset sim-host-test && ctest --preset sim-host-test --output-on-failure` for `sim/`/`shared/sim_api`; `cmake --build --preset sil && ctest --preset sil -L sil-e2e --output-on-failure` (GPU-free, Qt-free, CPU-reference end-to-end: handshake/heartbeat, stop-and-go scan with ground-truth frame-discard check, E-stop, power-button shutdown, USB-trust vs LAN pairing, SPI fault injection, homing). `jetson-cuda-sim` and `sim-gui` are manual only. Standard PR CI (`.github/workflows/ci.yml`) stays GPU-free and needs no desktop graphics stack.
 
 ## 7. Project Phases & Milestones (Orchestrator Roadmap)
 
-* **Milestone 1 – Foundation, Protocol & Parallel Jetson Boot Bring-Up:**
-  * Repo setup, DevContainer, `CMakePresets.json`, `.github/copilot-instructions.md`.
-  * Specification & implementation of `firmware/shared/protocol` including full host tests.
-  * Specification & header-only implementation of `shared/desktop_api` (PC <-> Jetson TCP contract) + `docs/desktop_api_spec.md` + host tests; `desktop-host-test` preset (Qt-free) and gated `desktop-debug`/`desktop-release` presets.
-  * **In parallel:** Jetson QSPI → U-Boot → M.2 NVMe boot is **hardware-proven on stock L4T R32.7.6** (`P3448-0000`, Gen2 x4 error-free on a direct M.2 carrier; see `docs/jetson_bringup.md`); remaining bootloader de-risk item is clean QSPI NOR flashing via `USB0` Force Recovery.
-  * SIL architecture decision only: HAL split (`src/hal` contract, `src/hal_stm32`, `src/hal_sim`), `.clang-tidy` relocation, docs/agents; no simulator code.
-* **Milestone 2 – STM32 Firmware (Host-Simulated & on Nucleo-G431RB):**
-  * S-curve motion planner, hardware timer PWM/DMA burst `STEP` generation, stop-and-go state machine, TMC2209 UART driver, heartbeat/safety watchdog, power-button & clean-shutdown coordination, OLED pages for PC-link IP addresses and LAN pairing prompt.
-  * SIL firmware: `src/hal` contract + `FreeRTOSConfig.h` CM4/POSIX split, `src/hal_sim` with `--plant=loopback`, `shared/sim_api` v1.0 (SPI/DRDY/plant/control), `stm32-sim` preset + harness tests (`stm32-debug` size unchanged).
-* **Milestone 3 – Yocto BSP & Custom Carrier Bring-Up Prep:**
-  * Minimal image with `meta-tegra` (Kirkstone), custom Yocto machine definition + bootloader pinmux configuration (`SPI0`, `DATA_READY` GPIO, `PCIE0`), CUDA 10.2, GCC-8/GCC-11 split, `librealsense2` (RSUSB), `libgpiod` v1, and `meta-tegra` NVMe boot verification via U-Boot distro-boot with pinned QSPI DTB (or explicit `FDT` in `extlinux.conf`).
-  * PC Link de-risk on the P3449 DevKit (micro-USB `USB0` + RJ45): kernel config fragment, ConfigFS RNDIS+ECM gadget, `systemd-networkd` bridge/DHCP server, `avahi-daemon`, driverless enumeration on Windows 11/macOS/Linux, and confirmation that `FORCE_RECOVERY*` flashing via `USB0` is unaffected.
-  * **Parallel SIL track:** headless `sim/` world (scene, axis plant, D415 model, `memfd` ring, control socket, `solvox-simctl`), `sim_api` camera messages (minor bump), `sim-host-test`.
-* **Milestone 4 – CUDA Pipeline, Extrinsic Calibration & Scanner App:**
-  * Temporal filtering, background/turntable volume cropping, Voxel Hashing TSDF, **camera-to-turntable extrinsic calibration model** (in `scanner_app`), encoder-assisted GPU-ICP, Marching Cubes + watertight base closure, CAD-to-scan alignment + deviation heatmap, STL/OBJ/PLY export.
-  * SIL integration: `svx_cuda_core_cpuref` C-ABI packaging, `scanner_app` `src/platform/{jetson,sim}`, `solvox-sil` launcher, `sil` preset + `sil-e2e` scenarios, manual `jetson-cuda-sim`; optional `solvox-sim-gui`.
-* **Milestone 4b (parallel track) – PC Link & Desktop Client:** `scanner_app` `desktop_link` server (LinkSession, epoll server, bulk mesh/export/CAD streaming, preview JPEG, pairing), `tools/mock_device`, and Qt 6 Quick desktop client (core, Quick 3D heatmap renderer, scan/inspect/compare/export views). SIL PC-link flows: `--listen`/`--trust-cidr` policy, client `--endpoint`, `--sim-link-mode=usb|lan|both` E2E (trust, pairing via OLED mirror, control lease, bulk downloads).
-* **Milestone 5 – Custom 4-Layer Carrier PCB (KiCad):**
-  * Schematic (dedicated hardware power sequencer + always-on STM32 power-button/clean-shutdown, 12 V -> 5 V/3.3 V, M.2 Key-M, USB 3.0, USB0 "PC Link" Type-C (UFP Rd, VBUS sense-only with Ioff isolation, HS ESD, shared with FC_REC recovery), RJ45 GbE MagJack (integrated magnetics, Bob Smith, LEDs, 100 Ω MDI), dual-UART USB-C debug console with `Ioff`-protected level shifters, `TXU0304` + 1-channel unidirectional level shifter, `NRST`/`BOOT0` STM32 update lines, hardware E-stop on TMC2209 `EN`, STM32G431 + 2x TMC2209), impedance-controlled layout with direct `PCIE0` x4 M.2 routing and no riser cable (Gen2 x4 proven error-free on a direct M.2 carrier), bring-up & machine/pinmux/DTS adaptation (`PCIE0` x4, `SPI0`, `xudc` device role + VBUS extcon, PCIe root port 1 (GbE) kept enabled).
-* **Milestone 6 – Full-System Integration & Accuracy Validation:**
-  * End-to-end system integration, reference-artifact accuracy measurement (**v1 Precision Mode:** ≤ 20 cm at 0.3–0.5 mm; **Extended Mode:** up to ~45 cm at ~1.0 mm), Tier 3 on-device system-wide 4 GB RAM verification, PC Link validation (USB0 and GbE throughput, discovery, pairing, reconnect), Tier 3 RAM verification with an active desktop client during compare + download, and desktop client packaging (`windeployqt`/`macdeployqt`/AppImage).
-  * SIL ↔ Tier 3 correlation (same scenarios on hardware vs SIL), D415 noise model calibration from real captures.
+Milestones are ordered by dependency. Each contract comes before the code that uses it: M2 before M4/M7, M3 before M7/M8, and M5 before M6/M7. Up to Milestone 8, everything is verifiable without Solvox hardware; the only exception is M1, which uses the stock P3449 DevKit. A milestone closes only when **every** exit criterion is shown by a named CI job / `ctest` label or by a measurement recorded in the closing PR. Hardware results go in `docs/jetson_bringup.md` or `hardware/`. Numeric thresholds are initial values. Scope, deliverables and thresholds may be refined under §8; each such change is logged in §8.4 in the same PR.
+
+* **Milestone 1 – Foundation & Tooling:**
+  * *Deliverables:* `.devcontainer/` (Dockerfile + `devcontainer.json`) pinning the CI toolchains: `cmake`, `ninja`, `gcc-arm-none-eabi`, GCC 11, pinned `clang-format`/`clang-tidy`, GoogleTest/GoogleMock. Root `CMakePresets.json` declaring every §5 preset, with the `SVX_STM32_PLATFORM=stm32|sim` and `SVX_SCANNER_PLATFORM=jetson|sim` seams, `CMAKE_EXPORT_COMPILE_COMMANDS=ON` and `"binaryDir": "${sourceDir}/build/${presetName}"`; presets whose sources don't exist yet configure skeleton targets, and Qt stays inside the `desktop` branch. `.github/workflows/ci.yml` running in the DevContainer image on PRs to `develop`/`main` (`clang-format --dry-run --Werror`, `stm32-host-test`, `stm32-debug` + `arm-none-eabi-size`, `jetson-host-test`, `desktop-host-test`, decoupling/SIL grep gates; later milestones add their presets). Jetson Nano P3449 DevKit standalone QSPI U-Boot → NVMe bootloader baseline.
+  * *Exit criteria:* (1) every CI preset configures and builds inside the DevContainer and in CI, and the `clang-format`/`clang-tidy` versions printed by CI match the DevContainer. (2) `ci.yml` is green on a PR into `develop` next to `branch-policy.yml`. A deliberately misformatted file and a deliberate `-Werror` warning each fail CI (checked once, noted in the PR). (3) `stm32-debug` links a minimal Cortex-M4F image with the G431 linker script (128 KiB Flash / 32 KiB SRAM regions), and CI prints the size report. (4) `desktop-host-test` configures and passes on a runner with no Qt SDK. (5) P3449 DevKit: a clean QSPI NOR flash of stock L4T R32.7.6 via `USB0` Force Recovery, then U-Boot distro-boot from NVMe (`Scanning nvme 0:1`) for ≥ 10 consecutive cold boots, with full `ttyS0` logs captured. Results tick off the open items in `docs/jetson_bringup.md` §4. Gen2 x4 error-free NVMe is already verified on Turing Pi 2 (`docs/jetson_bringup.md` §3) and is not repeated. On the DevKit's riser path, Gen2 x1 with only corrected AER errors is accepted as long as there are 0 uncorrected errors.
+* **Milestone 2 – Protocol Definition: STM32 ↔ Jetson (SPI):**
+  * *Deliverables:* `docs/protocol_spec.md` covering:
+    * fixed frame size/MTU and byte offsets of every field;
+    * exact CRC-16-CCITT parameters (poly `0x1021`, init, reflection, xorout, check value);
+    * sequence, `ACK` and `NACK` rules and error codes;
+    * a next-transfer reply timing diagram including `DATA_READY` assert/deassert;
+    * the `PROTOCOL_VERSION` handshake and what happens on a mismatch;
+    * heartbeat period and STM32 host-loss timeout;
+    * the full §4.1 message catalogue, including UI/OLED status and pairing prompt;
+    * the clean-shutdown request/ack sequence.
+
+    Plus header-only, zero-allocation `firmware/shared/protocol/` (`messages.hpp` + framing/CRC/codec headers) and host tests.
+  * *Exit criteria:* `stm32-host-test` green with:
+    * round-trip of every message type;
+    * the CRC check-value test and exhaustive single-bit-flip detection;
+    * a ≥ 10⁶-iteration random fuzz that never crashes and never accepts a CRC-mismatched frame;
+    * rejection of corrupted, truncated, all-`0x00` and all-`0xFF` frames;
+    * sequence rollover;
+    * the next-transfer model (the reply to transfer *n* is clocked out on *n+1*);
+    * version mismatch → `NACK`.
+
+    Also: the headers compile in a `stm32-debug` translation unit under the full §3 flag set (`-Werror`); the `stm32-debug` image contains no `malloc`/`_sbrk`/`operator new` symbols (`nm`); sizes/offsets are `static_assert`ed and match `protocol_spec.md`; zero `clang-tidy` warnings.
+* **Milestone 3 – Protocol Definition: PC ↔ Jetson (TCP Contract):**
+  * *Deliverables:* `docs/desktop_api_spec.md` (port 47800, 24-byte LE header, type IDs and per-type caps, CRC-32C, `Hello`/`HelloAck` major/minor, `Nack` codes, `PairingRequest` + 128-bit token, control lease, 1 Hz `Ping` / 5 s timeout, `BulkBegin`/`BulkChunk` ≤ 256 KiB/`BulkEnd`/`BulkCancel`, mesh wire format). Header-only `shared/desktop_api/include/svx/desktop_api/*.hpp` (`svx_desktop_api` INTERFACE target) and `shared/desktop_api/tests/`.
+  * *Exit criteria:* `desktop-host-test` green without a Qt SDK, and the same tests green in `jetson-host-test` (GCC 11). The tests cover:
+    * CRC-32C `"123456789"` → `0xE3069283`;
+    * round-trip of every message;
+    * byte-wise and split-stream `FrameReader` feeding;
+    * bad magic/version/CRC and oversized frames rejected **before** any allocation (allocation-counting test);
+    * major mismatch → `Nack(Incompatible)` and unknown minor type → `Nack(Unsupported)`;
+    * mesh caps (≤ 2 M vertices / 4 M triangles) and index-range validation.
+
+    Also: the decoupling grep gate is clean, and `static_assert`ed sizes match the spec tables.
+* **Milestone 4 – STM32 Firmware & Hardware-Free SIL:**
+  * *Deliverables:*
+    * `src/app/`: S-curve planner, stop-and-go state machine with `settle_ms`, homing, turntable encoder + tilt step counting, protocol handler, heartbeat host-loss stop, power-button/clean-shutdown, OLED pages including PC-link IPs and LAN pairing prompt, Debug CLI command set.
+    * `src/osal/`: static tasks/queues/timers, common `FreeRTOSConfig.h` + `port/{cm4,posix}`, `no_heap.c`.
+    * `src/hal/` contract.
+    * `src/hal_stm32/`: SPI Slave DMA, timer PWM/DMA `STEP` bursts, TMC2209 UART, encoder, OLED I2C, debug UART DMA ring, IWDG, startup.
+    * `src/hal_sim/`: `VirtualNvic` + tick hook, command-rate steppers, `spi0.sock`/`drdy.sock`, `--plant=loopback`, PTY Debug CLI, OLED mirror, IWDG → `_exit(70)`.
+    * `shared/sim_api/` v1.0 (SPI/DRDY/plant/control) + tests.
+    * `solvox-stm32-sim`, `stm32-sim` preset + CI job.
+  * *Exit criteria:* `stm32-host-test` and `stm32-sim` green, including harness scenarios against `solvox-stm32-sim --plant=loopback`:
+    * handshake and `HOME_ALL`;
+    * `MOVE_TO` → `MOTION_READY` no earlier than `settle_ms` after motion ends, with reported angles equal to the targets;
+    * heartbeat loss → controlled stop within the configured timeout + ≤ 1 tick;
+    * `EMERGENCY_STOP`;
+    * power button → shutdown request → ack;
+    * SPI CRC/length fault → `NACK` + resync;
+    * IWDG restart;
+    * the PTY CLI answers `help`/`status`.
+
+    Also:
+    * `stm32-debug` is `-Werror`-clean and fits in 128 KiB Flash / 32 KiB SRAM, with headroom and per-task stack high-water marks (from the SIL run) reported in the PR;
+    * no heap symbols;
+    * `build/stm32-debug/compile_commands.json` contains no `hal_sim`/`sim_api` sources;
+    * `configCHECK_FOR_STACK_OVERFLOW` is enabled;
+    * the SIL grep gate is clean.
+
+    No physical hardware is required. A Nucleo-G431RB smoke test is optional and doesn't gate this milestone.
+* **Milestone 5 – Protocol Definition: CUDA Core ↔ Scanner App (`svx_*` C-ABI):**
+  * *Deliverables:* `firmware/jetson/cuda_core/include/cuda_core_api.h`, an `extern "C"` POD-only header, containing:
+    * `svx_status_t`;
+    * opaque `svx_tsdf_handle_t`;
+    * the session config (voxel size, truncation, crop volume, pool cap with default 1.2 GiB and hard max 1.5 GiB);
+    * `svx_depth_frame_t`, `svx_pose_se3_t`, `svx_mesh_view_t`, compare result/statistics;
+    * the session lifecycle `create` → `integrate` → `extract_mesh` → `align_and_compare` → `destroy`;
+    * an explicit `svx_*_destroy()`/`svx_*_free()` for every allocation;
+    * ABI version macros + a runtime version query;
+    * zero exceptions/STL across the boundary.
+
+    Plus a mock backend, compile-check TUs for C11/C++14/C++20, contract tests in `firmware/jetson/tests/`, and the `jetson-cuda-build` (Tier 2 CUDA 10.2 Docker) preset + CI job.
+  * *Exit criteria:* the header compiles warning-free as `-std=c11 -pedantic` (GCC 11), C++14 (`nvcc` 10.2 + GCC 8 in Tier 2) and C++20 (GCC 11). `static_assert`ed size/alignment of every POD struct is identical in all three modes. Mock contract tests in `jetson-host-test` cover:
+    * the full lifecycle;
+    * an error status for every `NULL`/invalid handle;
+    * a pool cap > 1.5 GiB rejected;
+    * every returned buffer released only through its `svx_*_free()`/`destroy`, with no leaks under LeakSanitizer or Valgrind;
+    * version query = header macros.
+
+    Also: `jetson-cuda-build` is green in CI.
+* **Milestone 6 – Jetson CUDA Core (`cuda_core`):**
+  * *Deliverables:* the §3 Domain B pipeline in `.cu`: temporal averaging, bilateral filter, background/turntable cropping, projective point-to-plane GPU-ICP seeded with the `scanner_app` `SE(3)` pose, Voxel-Hashing TSDF with a tracked `cudaMalloc` pool (≤ 1.2–1.5 GB), Marching Cubes → welded indexed mesh + watertight base closure, coarse + ICP CAD-to-scan alignment, and per-vertex signed deviation + statistics. Plus `svx_cuda_core_cpuref` (C++14, same C-ABI, `SVX_CUDA_BACKEND=cpu_ref|cuda`), Tier 1 synthetic-scene tests, and the `jetson-cuda-sim` preset.
+  * *Exit criteria:* `jetson-host-test` green on synthetic depth (analytic sphere/cube/cylinder, seeded noise):
+    * noise-free mesh-to-GT RMS ≤ 0.5 × voxel size;
+    * output is a closed 2-manifold after base closure (every edge shared by exactly 2 triangles);
+    * 0 points outside the crop volume are integrated;
+    * ICP converges from ±3° / ±5 mm seed error to ≤ 0.1° / ≤ 0.1 mm;
+    * CAD alignment recovers a known random `SE(3)` within 0.1 mm / 0.1°;
+    * identical-mesh deviation |d| ≤ 0.01 mm, with NaN only where there is no correspondence;
+    * the deviation array is index-aligned with `extract_mesh`;
+    * pool exhaustion returns an error status and tracked bytes never exceed the cap.
+
+    Also: Tier 2 `jetson-cuda-build` green for all `.cu`/`.cuh`. A manual `jetson-cuda-sim` run agrees with `cpu_ref` within documented tolerances; this is recorded in the PR and is supplementary only. Tier 3 is deferred to M9.
+* **Milestone 7 – Virtual World (`sim/`) & Jetson Scanner App SIL:**
+  * *Deliverables:*
+    * `sim/`: headless `solvox-sim` (JSON scenes, Embree 4 synthetic D415, 2-axis plant with settling/hard stops/lost steps/latching E-stop, `gt.jsonl`), `shared/sim_api` camera messages (minor bump: `cam.sock` + `memfd` ring), `solvox-simctl`, optional `solvox-sim-gui` (`SVX_SIM_GUI=ON`).
+    * `scanner_app`: `ICamera`/`ISpiLink`/`ISystemControl` + `src/platform/{jetson,sim}` + `makePlatform()`, `IMotionController`, camera-to-turntable extrinsic calibration model + initial `SE(3)` pose, master scan state machine, heartbeat, OLED status/pairing updates, export pipeline (STL/OBJ/PLY), and the `desktop_link` server (`LinkSession`, epoll I/O thread, bounded queues, bulk streaming, preview JPEG, pairing, `--listen`/`--trust-cidr`).
+    * `solvox-sil` launcher, plus `sim-host-test` and `sil` presets + CI jobs.
+  * *Exit criteria:* `sim-host-test` green: axis settling/limits/E-stop latch, D415 disparity window, σ_z model vs analytic, occlusion, rolling-shutter/exposure invalidation, seeded determinism. `jetson-host-test` green for `scanner_app` mocks:
+    * frames before `MOTION_READY` + 1 exposure interval are discarded;
+    * calibration recovers synthetic GT extrinsics within ≤ 0.1 mm / 0.05°;
+    * `LinkSession` auth, backpressure and cap tests pass.
+
+    `ctest --preset sil -L sil-e2e` is green GPU-free and Qt-free, using a headless `desktop_api` test client:
+    * handshake/heartbeat;
+    * a full 360° stop-and-go scan with 0 integrated frames inside a GT motion/exposure window;
+    * exported watertight STL vs scene GT within the scenario tolerance;
+    * compare against a known CAD;
+    * E-stop, power-button shutdown, SPI fault injection, homing, STM32 watchdog restart.
+
+    Also: `SVX_SCANNER_PLATFORM=jetson` compiles (compile-only) in the DevContainer against `libgpiod` v1 + `librealsense2` headers, and the SIL grep gate is clean.
+* **Milestone 8 – Native Qt 6 Desktop Application & Full E2E SIL:**
+  * *Deliverables:* `apps/desktop_client/`:
+    * `src/core`: session state machine, mesh assembler, normals, deviation stats, colormap LUT, endpoint policy incl. `--endpoint`/`SVX_DEVICE_ENDPOINT`;
+    * `src/qt` adapters;
+    * QML scan/inspect/compare/export views;
+    * `QQuick3DGeometry` + `CustomMaterial` heatmap.
+
+    Plus `tools/mock_device/`, the `desktop-debug`/`desktop-release` presets, and `solvox-sil --sim-link-mode=usb|lan|both`.
+  * *Exit criteria:* `desktop-host-test` green (no Qt). `desktop-debug` QtTest green with `QT_QPA_PLATFORM=offscreen`, `all_qmllint` clean, `qmlformat` idempotent. The client renders a ≥ 1 M-triangle heatmap from `mock_device` interactively (manual, recorded). A full E2E run (`desktop_client` + `scanner_app` + `cuda_core` + `solvox-stm32-sim` + `sim/`; a scripted offscreen run outside standard PR CI) shows:
+    * the USB class `127.0.0.1` controls without pairing;
+    * the LAN class `127.0.0.2` stays unpaired/`Observer` until pairing is confirmed via the OLED mirror + `solvox-simctl` button injection, and the stored token is reused after reconnect;
+    * control-lease exclusivity across two clients;
+    * scan → compare → mesh + deviation download with verified transfer CRC → STL/OBJ/PLY export saved;
+    * killing the client mid-transfer releases the lease/snapshots without affecting the STM32 heartbeat.
+
+    Also: the decoupling grep is clean.
+* **Milestone 9 – Yocto BSP (`meta-solvox`) & Jetson DevKit Bring-up:**
+  * *Deliverables:* `firmware/jetson/yocto/meta-solvox/` (Kirkstone + `meta-tegra` `kirkstone-l4t-r32.7.x`, Kernel 4.9) containing:
+    * a DevKit machine config (P3448-0000 on P3449; the custom-carrier machine follows in M10);
+    * DTS/pinmux for `SPI0`, `DATA_READY`, xudc device role + VBUS extcon, with PCIe root port 1 kept enabled;
+    * U-Boot NVMe `boot_target` + pinned QSPI DTB or explicit `FDT`;
+    * `linux-tegra_%.bbappend` + config fragment;
+    * `solvox-usb-gadget` (ConfigFS RNDIS+ECM, `sxbr0`), `solvox-network-config`, `avahi`;
+    * `librealsense2` (RSUSB), `libgpiod` v1, `libjpeg-turbo`, `cuda_core` (GCC 8), `scanner_app` (GCC 11) + `systemd` unit;
+    * an optional read-only rootfs + `/data`.
+
+    Plus the Tier 3 test protocol and its results.
+  * *Exit criteria:*
+    * `bitbake -p` and `bitbake -c kernel_configcheck linux-tegra` are clean;
+    * the image is flashed via `USB0` Force Recovery and boots from NVMe for ≥ 10 cold boots;
+    * the USB0 gadget enumerates driverless on Windows 11/macOS/Linux, with `sxbr0` = `192.168.55.1` leasing `.100–.107` and no route/DNS, and `FORCE_RECOVERY*` still flashes afterwards;
+    * on GbE, DHCP/IPv4LL works and `solvox.local`/`_solvox._tcp` is discovered by the desktop client;
+    * the D415 enumerates at SuperSpeed and streams via RSUSB with Disparity Shift applied;
+    * `spidev0.0` transfers and `DATA_READY` edges are seen via `libgpiod` v1 (header loopback, or a Nucleo-G431RB running M4 firmware at reduced SCLK);
+    * Tier 3: on-device `cuda_core` matches `cpu_ref` on recorded frames within tolerance;
+    * a 30-minute scan + compare + download loop with an active desktop client causes no OOM, keeps the TSDF pool ≤ its cap, never lets `MemAvailable` drop below 256 MiB, and has no thermal throttling (`tegrastats` log attached).
+* **Milestone 10 – Custom Carrier PCB & Electrical Bring-up:**
+  * *Deliverables:* `hardware/` KiCad 4-layer carrier: schematic, stackup with the fab impedance report, layout, BOM, Gerbers, power-sequencing notes. It covers:
+    * Jetson SO-DIMM;
+    * STM32G431 with `NRST`/`BOOT0` from the Jetson;
+    * 2× TMC2209;
+    * USB0 Type-C PC Link (Rd, VBUS sense-only with `Ioff` isolation, HS ESD) + `FORCE_RECOVERY*`;
+    * RJ45 GbE MagJack (Bob Smith, LEDs, 100 Ω MDI);
+    * M.2 Key-M on direct `PCIE0` x4;
+    * USB 3.0 for the D415;
+    * the Debug USB-C console with dual CP2105 + TXU0202;
+    * `TXU0304` + 1-channel unidirectional SPI/`DATA_READY` shifter;
+    * the 12 V power tree;
+    * a dedicated hardware power sequencer + always-on STM32 power button;
+    * a hardware E-stop on TMC2209 `EN`.
+
+    Plus fabricated boards, the custom carrier machine/bootloader pinmux/DTS in `meta-solvox`, and an electrical bring-up report.
+  * *Exit criteria:*
+    * KiCad ERC/DRC clean, with any waivers documented;
+    * the *Jetson Nano Product Design Guide* checklist is reviewed before fab;
+    * scope-measured `POWER_EN`/`SYS_RESET*`/`CARRIER_PWR_ON`/`MOD_SLEEP*` sequencing meets the PDG;
+    * no back-powering with the module off and Debug/PC-link hosts attached;
+    * the E-stop drops `EN` with the STM32 held in reset;
+    * NVMe Gen2 x4 with 0 corrected/uncorrected AER errors over ≥ 300 s / ≥ 3.75 GiB read (Turing Pi 2 baseline);
+    * RCM flashing via `FC_REC` and the USB0 gadget both work;
+    * GbE links at 1000 Mb/s and its LEDs work;
+    * the D415 runs at SuperSpeed;
+    * `SPI0`/`DATA_READY` signal integrity is clean at the target SCLK;
+    * the STM32 is flashed from the Jetson via the ROM bootloader;
+    * both Debug UART channels log at the same time across power cycles;
+    * ≥ 10 cold boots with the carrier machine image.
+* **Milestone 11 – Complete System Integration with Real Hardware:**
+  * *Deliverables:* mechanical rig (turntable, tilt arm, D415 mount incl. the Extended-Mode 2-position mount), carrier STM32 ↔ Jetson SPI integration, hand-eye / camera-to-turntable extrinsic calibration procedure, E-stop/fault validation matrix, SIL ↔ Tier 3 correlation report + D415 noise-model calibration from real captures, desktop client packages (`windeployqt`/`macdeployqt`/AppImage) + Qt Quick 3D licensing decision, and release `v1.0.0`.
+  * *Exit criteria:*
+    * extrinsic calibration residual is recorded;
+    * reference-artifact accuracy is met (**v1 Precision Mode:** objects ≤ 20 cm at 0.3–0.5 mm; **Extended Mode:** up to ~45 cm at ~1.0 mm);
+    * a physical scan → watertight export → CAD deviation compare works from the desktop client over both USB0 and GbE;
+    * every row of the fault matrix passes: E-stop mid-move (hardware `EN` cut), limit switch, heartbeat loss, SPI fault, client disconnect, and power button mid-scan → clean shutdown with no NVMe filesystem errors;
+    * SIL scenarios reproduce on hardware within documented tolerances;
+    * Tier 3 RAM stays within 4 GB with an active client during compare + download;
+    * PC-link throughput, discovery, pairing and reconnect are measured;
+    * the packages install and connect on Windows 11/macOS/Linux;
+    * the licensing decision is logged in §8.4;
+    * the release is cut via `release/v1.0.0`.
+
+## 8. Living Architecture & Iterative Refinement Policy
+
+### 8.1 Principle
+The Solvox architecture is **iterative, not frozen**. Architectural adjustments during any milestone are expected and encouraged whenever implementation, SIL testing, or hardware bring-up reveals a cleaner or more practical solution. This document stays the single source of truth by describing the system *as built*.
+
+### 8.2 Freedom Inside the Active Module
+During a milestone, agents may freely change the internal architecture of the module currently being implemented: classes, threading models, state machines, data structures, internal helpers, and module-local interfaces/concepts. This document is not a blocker for such changes, as long as these invariants hold:
+* **Safety:** hardware E-stop on TMC2209 `EN`; STM32 watchdog + heartbeat host-loss stop; limit switches; clean shutdown protecting NVMe; the desktop client is never a safety channel.
+* **Real-time:** hardware timer PWM/DMA `STEP` bursts; ISR rules (`*FromISR()`, `configMAX_SYSCALL_INTERRUPT_PRIORITY`, `volatile` only for MMIO); `desktop_link` never blocks SPI/heartbeat threads; `hal_sim` ISR emulation via `VirtualNvic` + tick hook.
+* **Memory:** STM32 zero heap within 128 KB Flash / 32 KB SRAM; the Jetson 4 GB system-wide budget with a sparse TSDF pool cap ≤ 1.2–1.5 GB, identical in `cuda`/`cpu_ref`/`jetson-cuda-sim`; `desktop_link` ≤ 32 MB bounded buffers.
+* **Boundaries & toolchains:** CUDA 10.2 / GCC 8 / C++14 / `sm_53`; `src/app/` free of HAL/RTOS/POSIX/`sim_api`; a link-time HAL seam; Qt-free `scanner_app`; decoupling + SIL grep gates; SIL never shipped; upstream Yocto layers untouched; all §6 verification gates.
+
+If an internal change makes a description in §3–§6 inaccurate, update that description in the same PR, or at the latest in the PR that closes the milestone. Changing an invariant itself is a system-level decision under §8.3. Safety invariants are never relaxed.
+
+### 8.3 Controlled Evolution of Cross-Module Contracts
+`firmware/shared/protocol/` (+ `docs/protocol_spec.md`), `shared/desktop_api/` (+ `docs/desktop_api_spec.md`), `shared/sim_api/`, the `svx_*` C-ABI (`cuda_core_api.h`), PCB pinouts (↔ `meta-solvox` machine/pinmux/DTS), and system-level decisions (toolchains, presets, budgets, topology, §7 roadmap) may be revised in any later milestone when needed. Each such change:
+1. updates `docs/PROJECT_SPEC.md`, plus `docs/protocol_spec.md` / `docs/desktop_api_spec.md` where applicable, **in the same PR**;
+2. bumps the matching version: `PROTOCOL_VERSION`; `API_VERSION_MAJOR.MINOR` (additive → minor, breaking → major); the `sim_api` version; the `svx` ABI version; or the PCB revision letter together with the matching machine/DTS revision;
+3. updates producers, consumers and tests in the same PR, or as a contract-first PR that is merged before consumer PRs;
+4. is designed by `Architect`, scheduled as a single-writer task by `Embedded Lead`, and blocked by `Embedded-Reviewer` if steps 1–3 are missing;
+5. gets an entry in §8.4.
+
+### 8.4 Architecture Change Log
+| Date | Milestone | Change | Rationale | Affected contracts / docs |
+| :--- | :--- | :--- | :--- | :--- |
+| 2026-12-09 | — | Roadmap restructured into 11 milestones; living-architecture policy (§8) added | Contract-first sequencing, hardware-free SIL before BSP/PCB, objective exit criteria | `PROJECT_SPEC.md` §7–§8, `jetson_bringup.md`, `.github/copilot-instructions.md`, `.github/agents/*` |

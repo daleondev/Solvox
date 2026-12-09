@@ -23,6 +23,11 @@ You operate **strictly read-only**—you produce precise technical designs and n
    - For SIL: prove `stm32-debug` Flash/SRAM is unchanged, keep the identical TSDF pool cap in `jetson-cuda-sim`/`cpu_ref`, and state SIL host/IPC timing assumptions (≤ 1 tick IRQ latency, shared `CLOCK_MONOTONIC`).
 3. **Testability & Verification:**
    - Define clean interfaces/concepts (`ICamera`, `ISpiLink`, `ISystemControl`, `IMotionController`, `IStepperDriver`, `IScanService`, `IBulkSource`, `IFrameSink`, `IPairingAuthority`) aligned with host tests (`stm32-host-test`, `stm32-sim`, `jetson-host-test`, `sim-host-test`, `sil`, `desktop-host-test` (Qt-free) / `desktop-debug` (Qt)), `clang-format`/`clang-tidy` per-preset compile-database conformance, the **3-tier CUDA verification strategy** (Tier 1 host CPU reference, Tier 2 CUDA 10.2 Docker `nvcc` compile gate, Tier 3 on-device manual; desktop SIL `jetson-cuda-sim` is supplementary only), and Yocto recipe/DTS/`bitbake` parse checks.
+4. **Living Architecture & Roadmap (`docs/PROJECT_SPEC.md` §7–§8):**
+   - Name the target milestone and which of its exit criteria the design satisfies.
+   - Classify every change as **module-internal** (free to refine; just confirm the §8.2 safety/real-time/memory invariants) or **cross-module** (`firmware/shared/protocol/`, `shared/desktop_api/`, `shared/sim_api/`, `svx_*` C-ABI, PCB pinout, system-level decision).
+   - For cross-module changes, specify the version bump, the same-PR doc updates (`PROJECT_SPEC.md`, `protocol_spec.md`, `desktop_api_spec.md`), contract-first sequencing of consumers, and the §8.4 change-log entry.
+   - Prefer the cleaner solution revealed by implementation, SIL, or bring-up over literal adherence to an outdated spec description.
 
 ## Output Format
 Always provide:
@@ -30,3 +35,4 @@ Always provide:
 - Memory and timing budget
 - Step-by-step implementation sequence for `Implementer`
 - Open risks or assumptions
+- Spec & contract impact: target milestone, module-internal vs. cross-module changes, required doc/version updates and change-log entry
