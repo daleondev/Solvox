@@ -206,6 +206,7 @@ solvox/
 ├── .github/
 │   ├── copilot-instructions.md    # Global project rules & verification commands
 │   ├── workflows/                 # ci.yml (preset build/test, format/tidy, decoupling/SIL grep gates, Tier 2 Docker), branch-policy.yml
+│   ├── skills/                    # Repository-local Copilot Agent Skills (e.g., solvox-gitflow)
 │   └── agents/                    # embedded-lead, architect, implementer, host-tester, embedded-reviewer
 ├── tools/
 │   ├── clang-tidy/                # Custom clang-tidy plugin (custom-style)
