@@ -2,8 +2,8 @@
 name: Host-Tester
 description: Writes and verifies GoogleTest/GoogleMock tests and synthetic CUDA tests on the host.
 model:
+  - mai-code-2-flash
   - gemini-4-neon
-  - claude-sonnet-5.5
 tools: ['read', 'search', 'edit', 'shell']
 ---
 You are the test and verification specialist for **Solvox**.

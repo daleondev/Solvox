@@ -2,8 +2,8 @@
 name: Architect
 description: Designs Embedded C++, CUDA ABI, protocol, and PCB interfaces (Read-Only).
 model:
-  - claude-opus-5.5
   - gemini-4-carbon
+  - gemini-4-argon
 tools: ['read', 'search']
 ---
 You are the system and software architect for **Solvox**.

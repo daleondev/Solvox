@@ -11,6 +11,10 @@ Development of a standalone desktop 3D scanning and reverse-engineering station 
    * **Extended Mode (optional):** 2-position manual camera mount for larger objects (up to ~45 cm) at **~1.0 mm** accuracy.
 2. **CAD-to-Scan Quality Control:** Loading a reference CAD model (STL), scanning a physical part (e.g., a 3D print), performing CAD-to-scan alignment (coarse alignment + ICP refinement), and computing a 3D deviation heatmap (nominal vs. actual comparison in mm).
 
+### Desired End-Result Visual
+
+![Solvox desired end-result visual](goal.jpeg)
+
 ## 2. System Architecture & Hardware Baseline
 
 ### 2.1 System Topology
@@ -139,6 +143,7 @@ The project consists of **2 target firmware projects** (`firmware/stm32/` and `f
 solvox/
 ├── .clang-format                  # Repository-wide C/C++/CUDA formatting rules
 ├── .clang-tidy                    # Root static analysis config (with domain-specific nested overrides)
+├── .cmake-format.json             # Repository-wide CMake formatting rules
 ├── CMakePresets.json              # Root presets: stm32-debug, stm32-release, stm32-host-test, jetson-host-test, jetson-cuda-build
 ├── .devcontainer/                 # Reproducible build environment (arm-none-eabi, CMake, Ninja, pinned clang-format & clang-tidy)
 ├── .github/
@@ -148,6 +153,7 @@ solvox/
 │   └── clang-tidy/                # Custom clang-tidy plugin (custom-style)
 ├── docs/
 │   ├── PROJECT_SPEC.md            # This document
+│   ├── goal.jpeg                  # Desired end-result visual
 │   ├── jetson_bringup.md          # Verified Jetson P3448-0000 QSPI -> NVMe boot & PCIe signal-integrity notes
 │   └── protocol_spec.md           # Detailed bit/byte spec of the Jetson <-> STM32 SPI protocol
 ├── hardware/                      # KiCad project (4-layer carrier PCB, BOM, Gerber, power-sequencing notes)
