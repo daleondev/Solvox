@@ -32,7 +32,7 @@ The monorepo contains **2 target firmware projects** (`firmware/stm32/`, `firmwa
 - Keep protocol logic socket-/Qt-free (`LinkSession`, `ClientSession`) so it is host-testable; sockets/`QTcpSocket` are thin adapters.
 - Reject oversized/invalid frames before allocation; validate mesh indices < vertexCount and transfer CRC before rendering.
 - `desktop_link` never blocks SPI/heartbeat or orchestration threads (bounded queues, latest-value mailboxes); client loss only releases the control lease.
-- LAN control requires a pairing token; USB (`sxbr0`) peers are implicitly trusted.
+- LAN control requires a physical-presence pairing secret authenticated via per-connection HMAC-SHA256 challenge-response (trusted local LAN); USB (`sxbr0`) peers are implicitly trusted.
 - Qt code: `QT_NO_KEYWORDS` (`Q_SIGNALS`/`Q_SLOTS`/`Q_EMIT`), AUTOMOC (never `#include "moc_*.cpp"`), parent-child ownership for QObjects, `std::memcpy` (not `reinterpret_cast`) when packing vertex buffers.
 - Trust class is derived from the accepted socket's local address (`--trust-cidr`), never from sim-specific flags; the client's `--endpoint` override is generic.
 
