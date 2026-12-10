@@ -13,3 +13,7 @@ target_include_directories(
     svx_api_simulation
     INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include"
 )
+
+if(SVX_BUILD_TESTS)
+    add_subdirectory(tests)
+endif()

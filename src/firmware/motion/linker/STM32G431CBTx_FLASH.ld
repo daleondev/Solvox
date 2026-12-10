@@ -3,12 +3,12 @@ ENTRY(Reset_Handler)
 MEMORY
 {
   /*
-   * The 32 KiB RAM range maps SRAM1 (16 KiB), SRAM2 (6 KiB), and CCM SRAM
-   * (10 KiB) contiguously. Peripheral DMA buffers must remain in SRAM1/SRAM2;
-   * split CCMRAM from RAM in a later milestone if placement requires it.
+   * SRAM1 (16 KiB) and SRAM2 (6 KiB) are contiguous and DMA-capable.
+   * CCM SRAM is a separate 10 KiB bank at 0x10000000.
    */
-  FLASH (rx) : ORIGIN = 0x08000000, LENGTH = 128K
-  RAM (rwx)  : ORIGIN = 0x20000000, LENGTH = 32K
+  FLASH  (rx)  : ORIGIN = 0x08000000, LENGTH = 128K
+  RAM    (rwx) : ORIGIN = 0x20000000, LENGTH = 22K
+  CCMRAM (rw)  : ORIGIN = 0x10000000, LENGTH = 10K
 }
 
 _estack = ORIGIN(RAM) + LENGTH(RAM);
@@ -101,6 +101,14 @@ SECTIONS
     _ebss = .;
   } > RAM
 
+  .ccmram (NOLOAD) :
+  {
+    . = ALIGN(4);
+    *(.ccmram)
+    *(.ccmram.*)
+    . = ALIGN(4);
+  } > CCMRAM
+
   ._stack (NOLOAD) :
   {
     . = ALIGN(8);
@@ -116,7 +124,10 @@ SECTIONS
   }
 
   ASSERT(SIZEOF(.data) + SIZEOF(.bss) + SIZEOF(._stack) <= LENGTH(RAM),
-         "RAM budget exceeded")
+         "DMA-capable RAM budget exceeded")
+  ASSERT(SIZEOF(.data) + SIZEOF(.bss) + SIZEOF(._stack) + SIZEOF(.ccmram)
+           <= LENGTH(RAM) + LENGTH(CCMRAM),
+         "Total static RAM budget exceeded")
   ASSERT((_estack & 7) == 0, "Initial MSP must be 8-byte aligned")
   ASSERT(LOADADDR(.data) + SIZEOF(.data) <= ORIGIN(FLASH) + LENGTH(FLASH),
          "Flash budget exceeded")

@@ -160,6 +160,20 @@ docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/workspaces/Solvox" -w /workspac
 
 These presets remain intentionally unavailable in `solvox-devcontainer:m1`, because the image excludes CUDA and Jetson-specific dependencies.
 
+Configure the scanner presets outside the DevContainer only after installing the prebuilt production
+`cuda_core` artifact. Pass its prefix explicitly so the preset can import the expected `include/` and
+`lib/libsvx_cuda_core.a` paths:
+
+```bash
+cmake --preset scanner-jetson-debug \
+  -DSVX_PREBUILT_CUDA_CORE_DIR=/absolute/path/to/cuda-core-install
+cmake --build --preset scanner-jetson-debug
+
+cmake --preset scanner-jetson-release \
+  -DSVX_PREBUILT_CUDA_CORE_DIR=/absolute/path/to/cuda-core-install
+cmake --build --preset scanner-jetson-release
+```
+
 ---
 
 ## 5. Checking STM32 Flash, Static RAM, and Zero-Heap Linkage
