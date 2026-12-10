@@ -45,6 +45,7 @@ if(SVX_MOTION_PLATFORM STREQUAL "stm32")
         TARGET svx_firmware_motion
         POST_BUILD
         COMMAND arm-none-eabi-size --format=berkeley "$<TARGET_FILE:svx_firmware_motion>"
+        # Keep this regex in sync with scripts/verify_stm32_elf.py.
         COMMAND
             sh -c
             "elf=\"$1\"; nm_output=$(arm-none-eabi-nm \"$elf\") || { echo \"arm-none-eabi-nm failed for $elf\" >&2; exit 1; }; if printf '%s\n' \"$nm_output\" | grep -E '(^|[[:space:]])(malloc|free|calloc|realloc|_malloc_r|_free_r|_calloc_r|_realloc_r|_sbrk|_(malloc|free|calloc|realloc|sbrk)_r|_Znwj|_Znaj|_Zn[wa]j[[:alnum:]_]*|__cxa_guard_acquire|__cxa_atexit|__aeabi_atexit)(@[^[:space:]]+)?$' >/dev/null; then echo \"Forbidden heap/runtime symbol found in $elf\" >&2; exit 1; fi"
