@@ -24,4 +24,4 @@ Your goal is maximum test coverage on the host—completely without physical har
   - Scanner Tier 1: `scanner-desktop-{debug,release}` build+test.
   - Client: `client-{debug,release}` build+test (Qt QML gates in debug).
   - Simulation: `simulation-{debug,release}` build+test.
-- Tier 2 `cuda-core-jetson` applies to `.cu`/CUDA headers; `cuda-core-desktop` is manual; Tier 3 is on-device. Yocto changes require recipe/DTS/`bitbake` checks. Run the four exact decoupling/SIL grep gates from the global instructions.
+- Tier 2 `cuda-core-jetson-check` applies to `.cu`/CUDA headers; `cuda-core-desktop` is manual; Tier 3 is on-device. Yocto changes require recipe/DTS/`bitbake` checks. Run the four exact decoupling/SIL grep gates from the global instructions.

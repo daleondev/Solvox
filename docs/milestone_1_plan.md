@@ -13,7 +13,7 @@
 Milestone 1 (**"Foundation & Tooling"**) establishes the reproducible build, static-analysis, continuous-integration, and bootloader foundation for the entire Solvox monorepo before any cross-module protocol or application logic is written:
 
 1. **Deterministic Toolchain Container (`.devcontainer/`):** A single Docker image shared by local VS Code DevContainers and GitHub Actions CI, pinning `cmake`, `ninja`, `gcc-11`/`g++-11`, `gcc-arm-none-eabi`, `clang-format`, `clang-tidy` + LLVM/Clang development libraries (compatible with the custom `tools/clang-tidy/` plugin), and GoogleTest/GoogleMock—intentionally **without** a Qt SDK or GPU driver stack.
-2. **Orthogonal Preset Matrix (`CMakePresets.json` + Root CMake):** The `SVX_TARGET`, `SVX_MOTION_PLATFORM`, `SVX_SCANNER_PLATFORM`, and `SVX_BUILD_TESTS` matrix declares `tools`; motion STM32/desktop debug/release; scanner Jetson/desktop debug/release; `cuda-core-jetson` and `cuda-core-desktop`; and client/simulation debug/release. Every preset uses `build/${presetName}` and exports compile commands. Qt probing is confined to `client-*`.
+2. **Orthogonal Preset Matrix (`CMakePresets.json` + Root CMake):** The `SVX_TARGET`, `SVX_MOTION_PLATFORM`, `SVX_SCANNER_PLATFORM`, and `SVX_BUILD_TESTS` matrix declares `tools`; motion STM32/desktop debug/release; scanner Jetson/desktop debug/release; `cuda-core-jetson`, `cuda-core-jetson-check`, and `cuda-core-desktop`; and client/simulation debug/release. Every preset uses `build/${presetName}` and exports compile commands. Qt probing is confined to `client-*`.
 3. **STM32G431 Bare-Metal Baseline (`src/firmware/motion/`):** Minimal Cortex-M4F startup, linker script enforcing the **128 KiB Flash / 32 KiB SRAM** hardware budget (`STM32G431CBT6`/`CBU6`), zero-heap linker discipline, and full §3 `-Werror` compiler flags.
 4. **Automated PR Gatekeeping (`.github/workflows/ci.yml`):** Automated formatting, `clang-tidy` (with the once-built `build/tools/tools/clang-tidy/custom-style.so`), host tests, ARM cross-compile + size reporting, headless client API/core tests, updated decoupling/SIL grep gates, and one-time negative CI verification.
 5. **Standalone Jetson Nano Hardware Boot Baseline (P3449 DevKit):** Clean QSPI NOR flash of stock L4T R32.7.6 via `USB0` Force Recovery on the microSD-defective `P3448-0000` module, followed by **≥ 10 consecutive cold boots** via U-Boot distro-boot to M.2 NVMe (`Scanning nvme 0:1`) with full `ttyS0` logs captured and recorded in `docs/jetson_bringup.md` §4.
@@ -31,7 +31,7 @@ Milestone 1 (**"Foundation & Tooling"**) establishes the reproducible build, sta
 * **M2:** `docs/protocol_spec.md` and real Jetson ↔ STM32 framing in `src/firmware/shared/protocol/` (`svx::firmware::protocol`).
 * **M3:** `docs/desktop_api_spec.md` and real PC ↔ Jetson codec in `src/shared/api/client/` (`svx::api::client`).
 * **M4:** FreeRTOS integration in `src/firmware/motion/osal/stm32/`, LL drivers in `hal/stm32/`, planner in `app/`, desktop SIL backend, and `motion-desktop-*` verification.
-* **M5 & M6:** `cuda_core_api.h`, `cuda-core-jetson` Tier 2 Docker build, `.cu` pipeline, CPU reference, and manual `cuda-core-desktop`.
+* **M5 & M6:** `cuda_core_api.h`, `cuda-core-jetson-check` Tier 2 Docker build, the aarch64 `cuda-core-jetson` production artifact, `.cu` pipeline, CPU reference, and manual `cuda-core-desktop`.
 * **M7:** `src/apps/simulation/`, `src/shared/api/simulation/`, RealSense/libgpiod scanner platform, `desktop_link`, and independently launched SIL processes.
 * **M8:** Qt 6 client in `src/apps/client/{qt,qml,shaders}/`, `tools/mock_device/`, and `client-*` workflows.
 * **M9:** Yocto Kirkstone + `meta-tegra` BSP in `yocto/meta-solvox/`, USB0 ConfigFS Ethernet gadget, and Tier 3 on-device RAM/GPU tests.
@@ -123,7 +123,8 @@ desktop/simulation presets or cross-domain leakage.
    | `motion-desktop-debug`, `motion-desktop-release` | Host GCC 11+ | `SVX_TARGET=motion`, `SVX_MOTION_PLATFORM=desktop` | Host tests + independent SIL process |
    | `scanner-jetson-debug`, `scanner-jetson-release` | GCC 11+ | `SVX_TARGET=scanner`, `SVX_SCANNER_PLATFORM=jetson` | Consumes prebuilt Jetson CUDA C-ABI library |
    | `scanner-desktop-debug`, `scanner-desktop-release` | Host GCC 11+ | `SVX_TARGET=scanner`, `SVX_SCANNER_PLATFORM=desktop` | CPU-reference host tests + independent SIL process |
-   | `cuda-core-jetson` | CUDA 10.2 `nvcc` + GCC 8 | `SVX_TARGET=cuda-core`, C++14, `sm_53` | Tier 2 production prebuild |
+   | `cuda-core-jetson` | Aarch64 CUDA 10.2 `nvcc` + GCC 8 | `SVX_TARGET=cuda-core`, C++14, `sm_53` | Production artifact build/install for `scanner-jetson` and Tier 3 |
+   | `cuda-core-jetson-check` | x86_64 CUDA 10.2 `nvcc` + GCC 8 | `SVX_TARGET=cuda-core`, C++14, `sm_53`, host-arch check opt-in | Tier 2 compile-only Docker gate; no install |
    | `cuda-core-desktop` | CUDA 11.8–12.x | `SVX_TARGET=cuda-core`, C++14, `53-virtual` | Manual desktop GPU SIL |
    | `client-debug`, `client-release` | Host C++20; Qt ≥ 6.5 when Qt enabled | `SVX_TARGET=client` | Headless core/API tests plus Qt build |
    | `simulation-debug`, `simulation-release` | Host GCC 11+ | `SVX_TARGET=simulation` | Native headless world/process launcher |

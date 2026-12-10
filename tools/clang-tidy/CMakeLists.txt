@@ -153,8 +153,14 @@ endif()
 
 target_compile_features(custom-style PRIVATE cxx_std_20)
 
-target_include_directories(custom-style SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS} ${CLANG_INCLUDE_DIRS})
+target_include_directories(
+    custom-style SYSTEM
+    PRIVATE ${LLVM_INCLUDE_DIRS} ${CLANG_INCLUDE_DIRS}
+)
 
-target_link_libraries(custom-style PRIVATE clang-cpp LLVM)
+target_link_libraries(
+    custom-style
+    PRIVATE clang-cpp LLVM
+)
 
 set_target_properties(custom-style PROPERTIES PREFIX "")

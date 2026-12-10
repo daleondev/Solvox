@@ -4,10 +4,10 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace svx::protocol
+namespace svx::firmware::protocol
 {
     inline constexpr std::uint16_t PROTOCOL_VERSION{ 1U };
-    inline constexpr std::size_t FRAME_MTU{ 256U };
-} // namespace svx::protocol
+    inline constexpr std::size_t FRAME_MTU{ 64U };
+} // namespace svx::firmware::protocol
 
 #endif

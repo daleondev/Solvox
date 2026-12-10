@@ -45,7 +45,7 @@ Run the appropriate checks from the repository root (`CMakePresets.json`) after 
   - `motion-desktop-debug`, `motion-desktop-release`;
   - `scanner-jetson-debug`, `scanner-jetson-release`;
   - `scanner-desktop-debug`, `scanner-desktop-release`;
-  - `cuda-core-jetson`, `cuda-core-desktop`;
+  - `cuda-core-jetson`, `cuda-core-jetson-check`, `cuda-core-desktop`;
   - `client-debug`, `client-release`;
   - `simulation-debug`, `simulation-release`.
 - Build the dedicated `tools` preset first when the checker plugin is needed; consume `build/tools/tools/clang-tidy/custom-style.so` (built once), never bake the plugin into another preset.
@@ -62,7 +62,7 @@ Run the appropriate checks from the repository root (`CMakePresets.json`) after 
     cmake --build --preset scanner-desktop-debug && ctest --preset scanner-desktop-debug --output-on-failure
     cmake --build --preset scanner-desktop-release && ctest --preset scanner-desktop-release --output-on-failure
     ```
-  - **Tier 2 (compile-only automated):** Run `cuda-core-jetson` using the CUDA 10.2 container with GCC 8, C++14, and `sm_53` whenever `.cu`/CUDA headers change. `scanner-jetson-debug`/`release` use GCC 11+ and consume this prebuilt artifact.
+  - **Tier 2 (compile-only automated):** Run `cuda-core-jetson-check` using the CUDA 10.2 container with GCC 8, C++14, and `sm_53` whenever `.cu`/CUDA headers change. `cuda-core-jetson` builds and installs the aarch64 production artifact; `scanner-jetson-debug`/`release` use GCC 11+ and consume that artifact.
   - **Tier 3 (On-device manual):** Manual on-Jetson integration, kernel execution, and system-wide 4 GB shared RAM verification.
 - **Yocto (`yocto/meta-solvox/`):** Run recipe/DTS syntax checks and a `bitbake` parse check whenever modifying recipes, machine/pinmux configs, or `.dts` files.
 - **Client / PC Link:**

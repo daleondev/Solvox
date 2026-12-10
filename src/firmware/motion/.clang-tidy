@@ -8,6 +8,6 @@ CheckOptions:
   - key: readability-identifier-naming.MacroDefinitionIgnoredRegexp
     value: "^(config|INCLUDE_)[A-Za-z0-9_]+$"
   - key: cppcoreguidelines-macro-usage.AllowedRegexp
-    value: "^(DEBUG_.*|config[A-Za-z0-9_]+|INCLUDE_[A-Za-z0-9_]+)$"
+    value: "^(DEBUG_.*|SVX_[A-Z0-9_]+|config[A-Za-z0-9_]+|INCLUDE_[A-Za-z0-9_]+)$"
   - key: bugprone-reserved-identifier.AllowedIdentifiers
     value: "^__lock.*$;^__retarget_lock_.*$"

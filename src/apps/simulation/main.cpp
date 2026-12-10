@@ -1,7 +1,3 @@
-#include "sim_api_placeholder.hpp"
+#include "sim_core_stub.hpp"
 
-int main()
-{
-    constexpr int versionBase{ 1000 };
-    return versionBase + static_cast<int>(svx::api::simulation::PROTOCOL_VERSION);
-}
+int main() { return svx::sim::simCoreSmokeValue() == 1U ? 0 : 1; }

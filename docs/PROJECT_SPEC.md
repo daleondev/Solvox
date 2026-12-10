@@ -257,7 +257,8 @@ simulator/device-specific preset aliases are used; the build directory remains
 | `motion-desktop-debug`, `motion-desktop-release` | `SVX_TARGET=motion`, `SVX_MOTION_PLATFORM=desktop`; independently runnable motion firmware |
 | `scanner-jetson-debug`, `scanner-jetson-release` | `SVX_TARGET=scanner`, `SVX_SCANNER_PLATFORM=jetson`; GCC 11+ consumes prebuilt `cuda_core` |
 | `scanner-desktop-debug`, `scanner-desktop-release` | `SVX_TARGET=scanner`, `SVX_SCANNER_PLATFORM=desktop`; consumes `svx_cuda_core_cpuref` |
-| `cuda-core-jetson` | Tier 2 CUDA 10.2 / GCC 8 / C++14 / `sm_53` prebuilt production library |
+| `cuda-core-jetson` | Aarch64 CUDA 10.2 / GCC 8 / C++14 / `sm_53` production archive, installed for `scanner-jetson` and Tier 3 |
+| `cuda-core-jetson-check` | Tier 2 x86_64 Docker CUDA 10.2 / GCC 8 / C++14 / `sm_53` compile-only gate; no install |
 | `cuda-core-desktop` | Manual desktop GPU SIL, CUDA 11.8–12.x / C++14 / `53-virtual` |
 | `client-debug`, `client-release` | `SVX_TARGET=client`, `svx_client`, Qt ≥ 6.5 for the Qt layer; core/API tests remain headless |
 | `simulation-debug`, `simulation-release` | `SVX_TARGET=simulation`, native `svx_simulation` + headless world |
@@ -265,10 +266,26 @@ simulator/device-specific preset aliases are used; the build directory remains
 `SVX_BUILD_TESTS` selects colocated tests without changing the target identity;
 the debug presets may enable them for CI, while release and CUDA prebuild
 presets remain production-oriented. CUDA is never rebuilt by
-`scanner-jetson-*`: `cuda-core-jetson` produces the GCC-8/CUDA-10.2 artifact,
-and the GCC 11+ scanner links to that stable C ABI. The desktop scanner uses
+`scanner-jetson-*`: `cuda-core-jetson` produces and installs the
+GCC-8/CUDA-10.2 aarch64 artifact, and the GCC 11+ scanner links to that stable C
+ABI. `cuda-core-jetson-check` is the separate x86_64 Tier 2 compile-only preset;
+it must not install an archive. The desktop scanner uses
 `svx_cuda_core_cpuref`, while `cuda-core-desktop` is an optional manual GPU
-cross-check.
+cross-check. `scanner-jetson-*` must run in a Yocto SDK environment (with
+`CC`/`CXX` populated) and consume an aarch64 CUDA artifact through
+`SVX_PREBUILT_CUDA_CORE_DIR`. That directory must use the install layout
+`include/cuda_core_api.h` and `lib/libsvx_cuda_core.a`; the imported
+`svx_cuda_core` target is the production-archive role. In M1 both that target
+and `svx_cuda_core_cpuref` are compiled from the CPU-stub placeholder
+`cuda_core_cpuref_stub.cpp`; the real CUDA `.cu` implementation is introduced
+in M5/M6.
+
+The CUDA 10.2 Jetson toolchain is compile-compatible only with GCC 8, C++14,
+and `sm_53`; CUDA 10.3 through 11.7 is rejected rather than treated as either a
+Jetson or desktop CUDA toolchain. Tier 2 `cuda-core-jetson-check` runs
+compile-only in the x86_64 CUDA 10.2 container and therefore explicitly opts in with
+`SVX_ALLOW_HOST_ARCH_CUDA_COMPILE_CHECK=ON`. Other CUDA 10.2 archive
+production fails unless `CMAKE_SYSTEM_PROCESSOR` is `aarch64` or `arm64`.
 
 ## 6. Test & Verification Strategy (Agent Obligations)
 
@@ -278,8 +295,8 @@ orthogonal presets in §5.1:
 1. **Motion + firmware protocol:** `cmake --build --preset motion-desktop-debug && ctest --preset motion-desktop-debug --output-on-failure` for host tests (fixed-size SPI frames/CRC, next-transfer reply semantics, kinematics, ramps, faults, heartbeat timeout, shutdown). `cmake --build --preset motion-stm32-debug` must remain `-Werror`-clean and fit 128 KB Flash / 32 KB SRAM. Release builds are checked with `motion-stm32-release` and `motion-desktop-release`.
 2. **Scanner + CUDA (three tiers):**
    * **Tier 1:** `cmake --build --preset scanner-desktop-debug && ctest --preset scanner-desktop-debug --output-on-failure` verifies `svx_cuda_core_cpuref`, mocks, scanner orchestration, `svx::api::client`, and `svx::api::simulation`.
-   * **Tier 2:** `cmake --build --preset cuda-core-jetson` in the CUDA 10.2 / GCC 8 Docker toolchain verifies C++14, Maxwell `sm_53`, and the unchanged C ABI.
-   * **Tier 3:** manual on-Jetson build/run using the prebuilt `cuda-core-jetson` artifact and `cmake --build --preset scanner-jetson-debug`, followed by the 4 GB shared-RAM measurements.
+   * **Tier 2:** `cmake --build --preset cuda-core-jetson-check` in the CUDA 10.2 / GCC 8 Docker toolchain verifies C++14, Maxwell `sm_53`, and the unchanged C ABI on an explicitly allowed x86_64 compile-only host. It installs nothing. CUDA 10.3–11.7 is rejected; production archives require an `aarch64`/`arm64` processor.
+   * **Tier 3:** manual on-Jetson build/run using the aarch64 `cuda-core-jetson` production artifact and `cmake --build --preset scanner-jetson-debug`, followed by the 4 GB shared-RAM measurements. Scanner Jetson configuration requires a sourced Yocto SDK and `SVX_PREBUILT_CUDA_CORE_DIR` with `include/cuda_core_api.h` and `lib/libsvx_cuda_core.a`.
    * `cuda-core-desktop` is a manual CUDA 11.8–12.x / `53-virtual` GPU cross-check and never replaces Tier 2/3.
 3. **Yocto:** for `yocto/meta-solvox/`, run recipe/DTS syntax checks and `bitbake` parse/config checks, including `bitbake -c kernel_configcheck linux-tegra`.
 4. **Client:** `cmake --build --preset client-debug && ctest --preset client-debug --output-on-failure` covers the Qt-free core plus, when Qt ≥ 6.5 is available, the Qt layer. Run the `all_qmllint` target and `qmlformat -i` on modified QML; verify `client-release` separately.
@@ -372,7 +389,7 @@ Milestones are ordered by dependency. Each contract comes before the code that u
     * ABI version macros + a runtime version query;
     * zero exceptions/STL across the boundary.
 
-    Plus a mock backend, compile-check TUs for C11/C++14/C++20, scanner tests, and the `cuda-core-jetson` Tier 2 CUDA 10.2 Docker preset + CI job.
+    Plus a mock backend, compile-check TUs for C11/C++14/C++20, scanner tests, and the `cuda-core-jetson-check` Tier 2 CUDA 10.2 Docker preset + CI job.
   * *Exit criteria:* the header compiles warning-free as `-std=c11 -pedantic` (GCC 11), C++14 (`nvcc` 10.2 + GCC 8 in Tier 2) and C++20 (GCC 11+). `static_assert`ed size/alignment of every POD struct is identical in all three modes. Mock contract tests in `scanner-desktop-debug` cover:
     * the full lifecycle;
     * an error status for every `NULL`/invalid handle;
@@ -380,7 +397,7 @@ Milestones are ordered by dependency. Each contract comes before the code that u
     * every returned buffer released only through its `svx_*_free()`/`destroy`, with no leaks under LeakSanitizer or Valgrind;
     * version query = header macros.
 
-    Also: `cuda-core-jetson` is green in CI.
+    Also: `cuda-core-jetson-check` is green in CI.
 * **Milestone 6 – Jetson CUDA Core (`cuda_core`):**
   * *Deliverables:* the §3 Domain B pipeline in `.cu`: temporal averaging, bilateral filter, background/turntable cropping, projective point-to-plane GPU-ICP seeded with the scanner `SE(3)` pose, Voxel-Hashing TSDF with a tracked `cudaMalloc` pool (≤ 1.2–1.5 GB), Marching Cubes → welded indexed mesh + watertight base closure, coarse + ICP CAD-to-scan alignment, and per-vertex signed deviation + statistics. Plus `svx_cuda_core_cpuref` (C++14, same C-ABI), Tier 1 synthetic-scene tests, and `cuda-core-desktop`.
   * *Exit criteria:* `scanner-desktop-debug` green on synthetic depth (analytic sphere/cube/cylinder, seeded noise):
@@ -393,7 +410,7 @@ Milestones are ordered by dependency. Each contract comes before the code that u
     * the deviation array is index-aligned with `extract_mesh`;
     * pool exhaustion returns an error status and tracked bytes never exceed the cap.
 
-    Also: Tier 2 `cuda-core-jetson` is green for all `.cu`/`.cuh`. A manual `cuda-core-desktop` run agrees with `cpu_ref` within documented tolerances; this is recorded in the PR and is supplementary only. Tier 3 is deferred to M9.
+    Also: Tier 2 `cuda-core-jetson-check` is green for all `.cu`/`.cuh`. A manual `cuda-core-desktop` run agrees with `cpu_ref` within documented tolerances; this is recorded in the PR and is supplementary only. Tier 3 is deferred to M9.
 * **Milestone 7 – Simulation App & Scanner SIL:**
   * *Deliverables:*
     * `src/apps/simulation/`: native `svx_simulation` with a headless world (Embree D415, 2-axis plant, `gt.jsonl`) that launches independent `motion-desktop` and `scanner-desktop` binaries and connects optional `svx_client`.
@@ -519,3 +536,4 @@ If an internal change makes a description in §3–§6 inaccurate, update that d
 | :--- | :--- | :--- | :--- | :--- |
 | 2026-12-09 | — | Roadmap restructured into 11 milestones; living-architecture policy (§8) added | Contract-first sequencing, hardware-free SIL before BSP/PCB, objective exit criteria | `PROJECT_SPEC.md` §7–§8, `jetson_bringup.md`, `.github/copilot-instructions.md`, `.github/agents/*` |
 | 2026-12-10 | M1 | Unified all first-party modules under `src/`, moved `meta-solvox` to top-level `yocto/`, and replaced aggregate presets with the orthogonal target/platform/test matrix | Makes independently built motion, scanner, client, CUDA, and simulation artifacts explicit; centralizes contracts and tooling | `PROJECT_SPEC.md` §3, §5–§8; `milestone_1_plan.md`; `CMakePresets.json` (implementation follows) |
+| 2026-12-10 | M1 | Split aarch64 `cuda-core-jetson` production installs from the non-installing x86_64 `cuda-core-jetson-check` Tier 2 gate; hardened prebuilt imports, Yocto SDK compilers, and the STM32 zero-heap `nm` gate | Prevents host archive installation and accidental x86_64 production artifacts while preserving a distinct M1 CPU-stub placeholder until M5/M6 adds `.cu` code | `CMakeLists.txt`; `CMakePresets.json`; scanner/motion CMake; Jetson toolchain; `PROJECT_SPEC.md` §5.1, §6, §8.4 |

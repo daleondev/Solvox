@@ -1,7 +1,0 @@
-find_package(GTest REQUIRED)
-
-add_executable(test_desktop_api_smoke test_desktop_api_smoke.cpp)
-svx_apply_host_cxx20_flags(test_desktop_api_smoke)
-target_link_libraries(test_desktop_api_smoke PRIVATE GTest::gtest_main svx_desktop_api)
-
-add_test(NAME desktop_api_smoke COMMAND test_desktop_api_smoke)

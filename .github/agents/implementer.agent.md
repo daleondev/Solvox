@@ -22,7 +22,7 @@ Adhere strictly to `.github/copilot-instructions.md` and the provided architectu
 4. **Verification Before Completion:**
    - Run the relevant root `CMakePresets.json` builds and tests from the repository root and fix all compiler warnings (`-Werror`):
      - Motion/protocol: build/test `motion-desktop-{debug,release}`; build `motion-stm32-{debug,release}`.
-     - Scanner/CUDA: build/test `scanner-desktop-{debug,release}`, build/test `scanner-jetson-{debug,release}` when available; run Tier 2 `cuda-core-jetson` for `.cu` changes; Tier 3 remains manual.
+     - Scanner/CUDA: build/test `scanner-desktop-{debug,release}`, build/test `scanner-jetson-{debug,release}` when available; run Tier 2 `cuda-core-jetson-check` for `.cu` changes; Tier 3 remains manual.
      - Client: build/test `client-{debug,release}`; run `all_qmllint`/`qmlformat` for QML.
      - Simulation: build/test `simulation-{debug,release}`; `cuda-core-desktop` is manual supplemental GPU SIL.
      - Yocto: recipe/DTS syntax plus `bitbake` parse for `yocto/meta-solvox/`.

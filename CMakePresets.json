@@ -16,6 +16,28 @@
       }
     },
     {
+      "name": "host",
+      "hidden": true,
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "gcc-11",
+        "CMAKE_CXX_COMPILER": "g++-11",
+        "SVX_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "tools",
+      "displayName": "Build tools",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "gcc-11",
+        "CMAKE_CXX_COMPILER": "g++-11",
+        "SVX_TARGET": "tools",
+        "SVX_BUILD_TESTS": "OFF",
+        "SVX_BUILD_CLANG_TIDY_PLUGIN": "ON"
+      }
+    },
+    {
       "name": "motion",
       "hidden": true,
       "inherits": "base",
@@ -35,7 +57,7 @@
     },
     {
       "name": "motion-stm32-debug",
-      "displayName": "Motion Controller STM32 Debug",
+      "displayName": "Motion STM32 Debug",
       "inherits": "motion-stm32",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug"
@@ -43,7 +65,7 @@
     },
     {
       "name": "motion-stm32-release",
-      "displayName": "Motion Controller STM32 Release",
+      "displayName": "Motion STM32 Release",
       "inherits": "motion-stm32",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
@@ -52,15 +74,15 @@
     {
       "name": "motion-desktop",
       "hidden": true,
-      "inherits": "motion",
+      "inherits": "host",
       "cacheVariables": {
-        "SVX_MOTION_PLATFORM": "desktop",
-        "SVX_BUILD_TESTS": "ON"
+        "SVX_TARGET": "motion",
+        "SVX_MOTION_PLATFORM": "desktop"
       }
     },
     {
       "name": "motion-desktop-debug",
-      "displayName": "Motion Controller Desktop Debug",
+      "displayName": "Motion Desktop Debug",
       "inherits": "motion-desktop",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug"
@@ -68,7 +90,7 @@
     },
     {
       "name": "motion-desktop-release",
-      "displayName": "Motion Controller Desktop Release",
+      "displayName": "Motion Desktop Release",
       "inherits": "motion-desktop",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
@@ -87,7 +109,7 @@
       "hidden": true,
       "inherits": "scanner",
       "cacheVariables": {
-        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchains/arm-none-eabi-stm32g431.cmake",
+        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchains/jetson-aarch64.cmake",
         "SVX_SCANNER_PLATFORM": "jetson",
         "SVX_BUILD_TESTS": "OFF"
       }
@@ -111,10 +133,10 @@
     {
       "name": "scanner-desktop",
       "hidden": true,
-      "inherits": "scanner",
+      "inherits": "host",
       "cacheVariables": {
-        "SVX_SCANNER_PLATFORM": "desktop",
-        "SVX_BUILD_TESTS": "ON"
+        "SVX_TARGET": "scanner",
+        "SVX_SCANNER_PLATFORM": "desktop"
       }
     },
     {
@@ -134,11 +156,62 @@
       }
     },
     {
-      "name": "client",
-      "hidden": true,
+      "name": "cuda-core-jetson",
+      "displayName": "CUDA Core Jetson",
       "inherits": "base",
       "cacheVariables": {
-        "SVX_TARGET": "client"
+        "SVX_TARGET": "cuda-core",
+        "SVX_CUDA_BACKEND": "cuda",
+        "SVX_BUILD_TESTS": "OFF",
+        "CMAKE_C_COMPILER": "gcc-8",
+        "CMAKE_CXX_COMPILER": "g++-8",
+        "CMAKE_CUDA_HOST_COMPILER": "g++-8",
+        "CMAKE_CUDA_STANDARD": "14",
+        "CMAKE_CUDA_EXTENSIONS": "OFF",
+        "CMAKE_CUDA_ARCHITECTURES": "53"
+      }
+    },
+    {
+      "name": "cuda-core-jetson-check",
+      "displayName": "CUDA Core Jetson Compile Check",
+      "inherits": "base",
+      "binaryDir": "${sourceDir}/build/cuda-core-jetson-check",
+      "cacheVariables": {
+        "SVX_TARGET": "cuda-core",
+        "SVX_CUDA_BACKEND": "cuda",
+        "SVX_ALLOW_HOST_ARCH_CUDA_COMPILE_CHECK": "ON",
+        "SVX_BUILD_TESTS": "OFF",
+        "CMAKE_C_COMPILER": "gcc-8",
+        "CMAKE_CXX_COMPILER": "g++-8",
+        "CMAKE_CUDA_HOST_COMPILER": "g++-8",
+        "CMAKE_CUDA_STANDARD": "14",
+        "CMAKE_CUDA_EXTENSIONS": "OFF",
+        "CMAKE_CUDA_ARCHITECTURES": "53"
+      }
+    },
+    {
+      "name": "cuda-core-desktop",
+      "displayName": "CUDA Core Desktop",
+      "inherits": "base",
+      "cacheVariables": {
+        "SVX_TARGET": "cuda-core",
+        "SVX_CUDA_BACKEND": "cuda",
+        "SVX_BUILD_TESTS": "OFF",
+        "CMAKE_C_COMPILER": "gcc-11",
+        "CMAKE_CXX_COMPILER": "g++-11",
+        "CMAKE_CUDA_HOST_COMPILER": "g++-11",
+        "CMAKE_CUDA_STANDARD": "14",
+        "CMAKE_CUDA_EXTENSIONS": "OFF",
+        "CMAKE_CUDA_ARCHITECTURES": "53-virtual"
+      }
+    },
+    {
+      "name": "client",
+      "hidden": true,
+      "inherits": "host",
+      "cacheVariables": {
+        "SVX_TARGET": "client",
+        "SVX_BUILD_DESKTOP_QT": "OFF"
       }
     },
     {
@@ -160,7 +233,7 @@
     {
       "name": "simulation",
       "hidden": true,
-      "inherits": "base",
+      "inherits": "host",
       "cacheVariables": {
         "SVX_TARGET": "simulation"
       }
@@ -183,95 +256,71 @@
     }
   ],
   "buildPresets": [
-    {
-      "name": "motion-stm32-debug",
-      "configurePreset": "motion-stm32-debug"
-    },
-    {
-      "name": "motion-stm32-release",
-      "configurePreset": "motion-stm32-release"
-    },
-    {
-      "name": "motion-desktop-debug",
-      "configurePreset": "motion-desktop-debug"
-    },
-    {
-      "name": "motion-desktop-release",
-      "configurePreset": "motion-desktop-release"
-    },
-    {
-      "name": "scanner-jetson-debug",
-      "configurePreset": "scanner-jetson-debug"
-    },
-    {
-      "name": "scanner-jetson-release",
-      "configurePreset": "scanner-jetson-release"
-    },
-    {
-      "name": "scanner-desktop-debug",
-      "configurePreset": "scanner-desktop-debug"
-    },
-    {
-      "name": "scanner-desktop-release",
-      "configurePreset": "scanner-desktop-release"
-    },
-    {
-      "name": "client-debug",
-      "configurePreset": "client-debug"
-    },
-    {
-      "name": "client-release",
-      "configurePreset": "client-release"
-    },
-    {
-      "name": "simulation-debug",
-      "configurePreset": "simulation-debug"
-    },
-    {
-      "name": "simulation-release",
-      "configurePreset": "simulation-release"
-    }
+    { "name": "tools", "configurePreset": "tools" },
+    { "name": "motion-stm32-debug", "configurePreset": "motion-stm32-debug" },
+    { "name": "motion-stm32-release", "configurePreset": "motion-stm32-release" },
+    { "name": "motion-desktop-debug", "configurePreset": "motion-desktop-debug" },
+    { "name": "motion-desktop-release", "configurePreset": "motion-desktop-release" },
+    { "name": "scanner-jetson-debug", "configurePreset": "scanner-jetson-debug" },
+    { "name": "scanner-jetson-release", "configurePreset": "scanner-jetson-release" },
+    { "name": "scanner-desktop-debug", "configurePreset": "scanner-desktop-debug" },
+    { "name": "scanner-desktop-release", "configurePreset": "scanner-desktop-release" },
+    { "name": "cuda-core-jetson", "configurePreset": "cuda-core-jetson" },
+    { "name": "cuda-core-jetson-check", "configurePreset": "cuda-core-jetson-check" },
+    { "name": "cuda-core-desktop", "configurePreset": "cuda-core-desktop" },
+    { "name": "client-debug", "configurePreset": "client-debug" },
+    { "name": "client-release", "configurePreset": "client-release" },
+    { "name": "simulation-debug", "configurePreset": "simulation-debug" },
+    { "name": "simulation-release", "configurePreset": "simulation-release" }
   ],
   "testPresets": [
     {
       "name": "motion-desktop-debug",
       "configurePreset": "motion-desktop-debug",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "error"
-      }
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error" }
     },
     {
       "name": "motion-desktop-release",
       "configurePreset": "motion-desktop-release",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "error"
-      }
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error" }
     },
     {
       "name": "scanner-desktop-debug",
       "configurePreset": "scanner-desktop-debug",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "error"
-      }
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error" }
     },
     {
       "name": "scanner-desktop-release",
       "configurePreset": "scanner-desktop-release",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "error"
-      }
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error" }
+    },
+    {
+      "name": "client-debug",
+      "configurePreset": "client-debug",
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error" }
+    },
+    {
+      "name": "client-release",
+      "configurePreset": "client-release",
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error" }
+    },
+    {
+      "name": "simulation-debug",
+      "configurePreset": "simulation-debug",
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error" }
+    },
+    {
+      "name": "simulation-release",
+      "configurePreset": "simulation-release",
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error" }
     }
   ]
 }

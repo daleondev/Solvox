@@ -1,7 +1,7 @@
-#include "desktop_api_placeholder.hpp"
+#include "client_core_smoke.hpp"
 
 int main()
 {
-    constexpr int versionBase{ 1000 };
-    return versionBase + static_cast<int>(svx::api::client::API_VERSION_MINOR);
+    constexpr int expectedSmokeValue{ 1001 };
+    return svx::client::clientCoreSmokeValue() == expectedSmokeValue ? 0 : 1;
 }

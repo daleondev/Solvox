@@ -1,6 +1,0 @@
-InheritParentConfig: true
-# Qt 6: QObject parent-child ownership (new T(parent)) is idiomatic and not GSL-owner based;
-# Q_SIGNALS/Q_SLOTS expand to access specifiers and trigger redundant-access-specifier false positives.
-Checks: >
-  -cppcoreguidelines-owning-memory,
-  -readability-redundant-access-specifiers
