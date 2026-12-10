@@ -83,8 +83,10 @@ if "${clean}"; then
 fi
 
 cmake --preset tools
-cmake --build --preset tools
-test -f build/tools/tools/clang-tidy/custom-style.so
+if ! "${configure_only}"; then
+    cmake --build --preset tools
+    test -f build/tools/tools/clang-tidy/custom-style.so
+fi
 
 for preset in "${presets[@]}"; do
     if [[ "${preset}" != "tools" ]]; then

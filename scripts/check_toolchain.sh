@@ -5,7 +5,7 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
 cd "${REPO_ROOT}"
 
-llvm_version="19.1.1"
+expected_llvm="19.1.1"
 assert_no_qt=false
 
 usage() {
@@ -21,7 +21,7 @@ while (( $# > 0 )); do
                 echo "--llvm-version requires a value" >&2
                 exit 2
             fi
-            llvm_version="$2"
+            expected_llvm="$2"
             shift 2
             ;;
         --assert-no-qt)
@@ -40,8 +40,13 @@ while (( $# > 0 )); do
     esac
 done
 
-llvm_config="/usr/lib/llvm-19/bin/llvm-config"
-run_clang_tidy="/usr/lib/llvm-19/bin/run-clang-tidy"
+if [[ ! "${expected_llvm}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "Invalid LLVM version: ${expected_llvm}" >&2
+    exit 2
+fi
+llvm_major="${expected_llvm%%.*}"
+llvm_config="/usr/lib/llvm-${llvm_major}/bin/llvm-config"
+run_clang_tidy="/usr/lib/llvm-${llvm_major}/bin/run-clang-tidy"
 
 cmake --version
 ninja --version
@@ -59,8 +64,8 @@ versions=(
     "$(clang-tidy --version | sed -n 's/.*LLVM version \([0-9][0-9.]*\).*/\1/p')"
 )
 for actual in "${versions[@]}"; do
-    if [[ "${actual}" != "${llvm_version}" ]]; then
-        echo "LLVM tool version mismatch: expected ${llvm_version}, got ${actual}" >&2
+    if [[ "${actual}" != "${expected_llvm}" ]]; then
+        echo "LLVM tool version mismatch: expected ${expected_llvm}, got ${actual}" >&2
         exit 1
     fi
 done
