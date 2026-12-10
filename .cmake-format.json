@@ -15,6 +15,14 @@
         "dangle_align": "prefix",
         "command_case": "lower",
         "keyword_case": "upper",
+        "always_wrap": [
+            "target_sources",
+            "target_include_directories",
+            "target_link_libraries",
+            "target_compile_options",
+            "target_compile_definitions",
+            "target_compile_features"
+        ],
         "enable_sort": true,
         "autosort": true,
         "line_ending": "unix"

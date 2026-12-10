@@ -1,0 +1,22 @@
+{
+    "name": "Solvox",
+    "build": {
+        "dockerfile": "Dockerfile",
+        "context": "."
+    },
+    "remoteUser": "ubuntu",
+    "workspaceMount": "source=${localWorkspaceFolder},target=/workspaces/Solvox,type=bind",
+    "workspaceFolder": "/workspaces/Solvox",
+    "customizations": {
+        "vscode": {
+            "extensions": [
+                "ms-vscode.cpptools",
+                "ms-vscode.cmake-tools"
+            ],
+            "settings": {
+                "C_Cpp.clang_format_path": "/usr/lib/llvm-19/bin/clang-format",
+                "C_Cpp.codeAnalysis.clangTidy.path": "/usr/lib/llvm-19/bin/clang-tidy"
+            }
+        }
+    }
+}
