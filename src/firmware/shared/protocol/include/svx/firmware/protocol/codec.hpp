@@ -80,6 +80,7 @@ namespace svx::firmware::protocol
         if (!isKnownMsgType(raw(header.msgType)) ||
             expectedPayloadLength(header.msgType) != payloadBytes.size() ||
             !hasValidFrameFlags(header.flags, directionFor(header.msgType)) ||
+            (hasFlag(header.flags, FrameFlags::AckValid) && header.ackSeq == 0U) ||
             (!hasFlag(header.flags, FrameFlags::AckValid) && header.ackSeq != 0U)) {
             return EncodeResult{ .error = EncodeError::InvalidHeader, .bytesWritten = 0U };
         }
@@ -284,6 +285,10 @@ namespace svx::firmware::protocol
             return result;
         }
         if (!hasValidFrameFlags(result.header.flags, expectedDirection)) {
+            result.error = DecodeError::InvalidFlags;
+            return result;
+        }
+        if (hasFlag(result.header.flags, FrameFlags::AckValid) && result.header.ackSeq == 0U) {
             result.error = DecodeError::InvalidFlags;
             return result;
         }

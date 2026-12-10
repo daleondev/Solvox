@@ -165,6 +165,9 @@ return crc
 * On an exact duplicate of the last valid peer `seq`, the slave shall not
   re-execute the command. It shall replay its cached positive or negative reply
   for that sequence into the next TX transfer.
+  If the duplicate arrives before that command's reply has been staged, it
+  returns `DuplicateSeq`, is not re-executed, and the original reply remains
+  pending.
 * `HandshakeReq` is a session reset: it resets the slave's expected peer
   sequence tracking before duplicate detection. A newly restarted master may
   therefore begin again at `HandshakeReq(seq=1)` without being dropped as a
@@ -201,14 +204,17 @@ Decoding follows this order so malformed data receives deterministic errors:
 6. Check `protocol_version`; reject `UnsupportedVersion` while preserving the
    CRC-verified raw `seq` and `msg_type`.
 7. Reject reserved flags as `InvalidFlags`.
+   A slave frame with `AckValid = 1` and `ack_seq = 0` is also
+   `InvalidFlags`, because zero cannot acknowledge a non-`Nop` peer frame.
 8. If `AckValid = 0` and `ack_seq != 0`, reject `UnexpectedAckSeq`.
-9. Validate direction; a slave-only type in a master frame, or a master-only
+9. Reject `payload_len > 52` as `InvalidPayloadLength`.
+10. Reject an unknown message ID as `UnknownMsgType`.
+11. Validate direction; a slave-only type in a master frame, or a master-only
    type in a slave frame, becomes `WrongDirection`.
-10. Reject `payload_len > 52`, then require the exact length for the known
-    message type. Unknown IDs become `UnknownMsgType`; length errors become
-    `InvalidPayloadLength`.
-11. Verify all padding is zero; reject `NonZeroPadding`.
-12. Decode and validate sequence role, payload enums, ranges, reserved bytes,
+12. Require the exact payload length for the known message type; reject a
+   mismatch as `InvalidPayloadLength`.
+13. Verify all padding is zero; reject `NonZeroPadding`.
+14. Decode and validate sequence role, payload enums, ranges, reserved bytes,
     and text padding; reject `InvalidPayloadValue`. Specifically, `seq = 0` on
     a non-`Nop`/non-`Idle` frame and `seq != 0` on `Nop`/`Idle` are invalid.
 

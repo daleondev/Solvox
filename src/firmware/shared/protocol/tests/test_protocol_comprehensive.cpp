@@ -109,6 +109,44 @@ namespace
         EXPECT_EQ(*decodedMessage, message);
     }
 
+    template<typename TMessage>
+    void expectAllSingleBitMutationsReject(const TMessage& message, std::size_t& mutationCount)
+    {
+        const auto direction{ directionFor(TMessage::MSG_TYPE) };
+        const auto seq{ (TMessage::MSG_TYPE == MsgType::Nop || TMessage::MSG_TYPE == MsgType::Idle)
+                          ? std::uint16_t{ 0U }
+                          : std::uint16_t{ 123U } };
+        const auto flags{ direction == FrameDirection::SlaveToMaster && TMessage::MSG_TYPE != MsgType::Idle
+                            ? FrameFlags::AckValid
+                            : FrameFlags::None };
+        const auto ackSeq{ hasFlag(flags, FrameFlags::AckValid) ? std::uint16_t{ 456U }
+                                                                : std::uint16_t{ 0U } };
+        auto frame{ FrameBuffer{} };
+        const auto encoded{ encodeFrame(
+          FrameHeader{
+            .protocolVersion = PROTOCOL_VERSION,
+            .msgType = TMessage::MSG_TYPE,
+            .flags = flags,
+            .seq = seq,
+            .ackSeq = ackSeq,
+            .payloadLength = TMessage::WIRE_SIZE,
+          },
+          message,
+          frame) };
+        ASSERT_EQ(encoded.error, EncodeError::None);
+
+        for (std::size_t byteIndex{ 0U }; byteIndex < FRAME_MTU; ++byteIndex) {
+            for (std::uint8_t bitIndex{ 0U }; bitIndex < 8U; ++bitIndex) {
+                auto mutated{ frame };
+                mutated[byteIndex] =
+                  static_cast<std::uint8_t>(mutated[byteIndex] ^ static_cast<std::uint8_t>(1U << bitIndex));
+                const auto expectedError{ byteIndex < 2U ? DecodeError::BadMagic : DecodeError::BadCrc };
+                EXPECT_EQ(decodeFrame(mutated, direction).error, expectedError);
+                ++mutationCount;
+            }
+        }
+    }
+
     template<std::size_t Size>
     void fillPrintable(std::array<char, Size>& text, char fill)
     {
@@ -221,26 +259,93 @@ TEST(FirmwareProtocolComprehensive, Crc16CcittFalseCheckValues)
     }
 }
 
-TEST(FirmwareProtocolComprehensive, All512SingleBitMutationsReject)
+TEST(FirmwareProtocolComprehensive, AllTwentyMessageTypesRejectAllSingleBitMutations)
 {
-    auto frame{ FrameBuffer{} };
-    const auto header{ FrameHeader{ .protocolVersion = PROTOCOL_VERSION,
-                                    .msgType = MsgType::Heartbeat,
-                                    .flags = FrameFlags::None,
-                                    .seq = 123U,
-                                    .ackSeq = 0U,
-                                    .payloadLength = HeartbeatMsg::WIRE_SIZE } };
-    ASSERT_EQ(encodeFrame(header, HeartbeatMsg{ .hostUptimeMs = 123456U }, frame).error, EncodeError::None);
+    auto mutationCount{ std::size_t{ 0U } };
+    expectAllSingleBitMutationsReject(NopMsg{}, mutationCount);
+    expectAllSingleBitMutationsReject(IdleMsg{}, mutationCount);
+    expectAllSingleBitMutationsReject(
+      AckMsg{ .ackedMsgType = MsgType::MoveTo, .systemState = SystemState::Settling }, mutationCount);
+    expectAllSingleBitMutationsReject(NackMsg{ .reason = NackReason::UnsupportedVersion,
+                                               .rejectedMsgType = raw(MsgType::HandshakeReq),
+                                               .detail = 1U },
+                                      mutationCount);
+    expectAllSingleBitMutationsReject(
+      HandshakeReqMsg{ .protocolVersion = PROTOCOL_VERSION,
+                       .hostCapabilities = HostCapabilities::CanDisplayPairingPrompt,
+                       .sessionFlags = 0U,
+                       .reserved = 0U },
+      mutationCount);
+    expectAllSingleBitMutationsReject(HandshakeRespMsg{ .protocolVersion = PROTOCOL_VERSION,
+                                                        .capabilities = McuCapabilities::AllKnown,
+                                                        .fwMajor = 1U,
+                                                        .fwMinor = 2U,
+                                                        .fwPatch = 3U,
+                                                        .systemState = SystemState::Idle,
+                                                        .reserved = 0U,
+                                                        .faultFlags = FaultFlags::None,
+                                                        .heartbeatTimeoutMs = DEFAULT_HOST_LOSS_TIMEOUT_MS },
+                                      mutationCount);
+    expectAllSingleBitMutationsReject(HeartbeatMsg{ .hostUptimeMs = 123456U }, mutationCount);
+    expectAllSingleBitMutationsReject(HomeAllMsg{ .timeoutMs = 1000U, .flags = 0U, .reserved = 0U },
+                                      mutationCount);
+    expectAllSingleBitMutationsReject(
+      MoveToMsg{
+        .turntableMdeg = 90000, .tiltMdeg = -30000, .settleMs = 250U, .moveFlags = 0U, .reserved = 0U },
+      mutationCount);
+    expectAllSingleBitMutationsReject(SetLedMsg{ .pwmPermille = 500U, .reserved = 0U }, mutationCount);
+    expectAllSingleBitMutationsReject(
+      EmergencyStopMsg{ .reason = StopReason::HostLoss, .latchSoftwareFault = 1U }, mutationCount);
+    expectAllSingleBitMutationsReject(ClearFaultsMsg{ .faultMask = FaultFlags::AllKnown }, mutationCount);
+    expectAllSingleBitMutationsReject(GetStatusMsg{}, mutationCount);
+    expectAllSingleBitMutationsReject(MotionReadyMsg{ .actualTurntableMdeg = 90000,
+                                                      .actualTiltMdeg = -30000,
+                                                      .commandSeq = 123U,
+                                                      .motionFlags = 0U,
+                                                      .reserved = 0U },
+                                      mutationCount);
+    expectAllSingleBitMutationsReject(StatusRespMsg{ .systemState = SystemState::Idle,
+                                                     .limitFlags = LimitFlags::None,
+                                                     .faultFlags = FaultFlags::None,
+                                                     .actualTurntableMdeg = 0,
+                                                     .actualTiltMdeg = 0,
+                                                     .mcuTempDeciC = 250,
+                                                     .ledPwmPermille = 500U,
+                                                     .lastMotionSeq = 123U },
+                                      mutationCount);
+    expectAllSingleBitMutationsReject(SetUiStatusMsg{ .screenMode = UiScreenMode::Ready,
+                                                      .linkFlags = PcLinkFlags::None,
+                                                      .usbIpv4 = {},
+                                                      .lanIpv4 = {},
+                                                      .scanProgressPct = 100U,
+                                                      .reserved = 0U,
+                                                      .completedViews = 1U,
+                                                      .totalViews = 2U,
+                                                      .statusText = {} },
+                                      mutationCount);
+    expectAllSingleBitMutationsReject(SetPairingPromptMsg{ .action = PairingPromptAction::Show,
+                                                           .reserved = 0U,
+                                                           .pairingRequestId = 1U,
+                                                           .clientIpv4 = {},
+                                                           .verificationCode = {},
+                                                           .clientLabel = {},
+                                                           .timeoutSec = 30U },
+                                      mutationCount);
+    expectAllSingleBitMutationsReject(UiEventMsg{ .eventType = UiEventType::ButtonPress,
+                                                  .controlId = UiControlId::Select,
+                                                  .rotaryDelta = 0,
+                                                  .pairingRequestId = 0U,
+                                                  .reserved = 0U },
+                                      mutationCount);
+    expectAllSingleBitMutationsReject(
+      ShutdownReqMsg{ .reason = ShutdownReason::PowerButtonPress, .reserved = 0U, .gracePeriodMs = 1000U },
+      mutationCount);
+    expectAllSingleBitMutationsReject(ShutdownAckMsg{ .status = ShutdownAckStatus::AcceptedPoweringOff,
+                                                      .reserved = 0U,
+                                                      .estimatedPowerOffMs = 1000U },
+                                      mutationCount);
 
-    for (std::size_t byteIndex{ 0U }; byteIndex < FRAME_MTU; ++byteIndex) {
-        for (std::uint8_t bitIndex{ 0U }; bitIndex < 8U; ++bitIndex) {
-            auto mutated{ frame };
-            mutated[byteIndex] =
-              static_cast<std::uint8_t>(mutated[byteIndex] ^ static_cast<std::uint8_t>(1U << bitIndex));
-            const auto decoded{ decodeFrame(mutated, FrameDirection::MasterToSlave) };
-            EXPECT_NE(decoded.error, DecodeError::None);
-        }
-    }
+    EXPECT_EQ(mutationCount, 10240U);
 }
 
 TEST(FirmwareProtocolComprehensive, GoldenWireVectors)
@@ -430,8 +535,9 @@ TEST(FirmwareProtocolComprehensive, ZeroHeapProtocolRoundTripAndStaging)
                                               .mcuTempDeciC = 250,
                                               .ledPwmPermille = 500U,
                                               .lastMotionSeq = 7U } };
-    const auto replyStaged{ staging.stageCommandReply(7U, heartbeatReply) };
     auto clockedOut{ FrameBuffer{} };
+    EXPECT_EQ(staging.onTransferComplete(heartbeatFrame, clockedOut).error, DecodeError::None);
+    const auto replyStaged{ staging.stageCommandReply(7U, heartbeatReply) };
     auto nopFrame{ FrameBuffer{} };
     const auto nopEncode{ encodeFrame(FrameHeader{ .protocolVersion = PROTOCOL_VERSION,
                                                    .msgType = MsgType::Nop,
@@ -660,6 +766,12 @@ TEST(FirmwareProtocolComprehensive, DirectionAwareMalformedFrames)
     recomputeCrc(unexpectedAck);
     EXPECT_EQ(decodeFrame(unexpectedAck, FrameDirection::MasterToSlave).error, DecodeError::UnexpectedAckSeq);
 
+    auto zeroAckSeq{ frameForTest(
+      MsgType::Ack, FrameDirection::SlaveToMaster, 1U, FrameFlags::AckValid, 7U) };
+    writeU16(zeroAckSeq, FRAME_ACK_SEQ_OFFSET, 0U);
+    recomputeCrc(zeroAckSeq);
+    EXPECT_EQ(decodeFrame(zeroAckSeq, FrameDirection::SlaveToMaster).error, DecodeError::InvalidFlags);
+
     auto unknown{ frameForTest(MsgType::Heartbeat, FrameDirection::MasterToSlave, 1U) };
     unknown[3U] = 0xFFU;
     recomputeCrc(unknown);
@@ -778,6 +890,14 @@ TEST(FirmwareProtocolComprehensive, IdleRulesAndDecodeOrder)
 TEST(FirmwareProtocolComprehensive, SlaveStagingTransactionAndPrecedence)
 {
     auto staging{ SlaveStaging<4U>{} };
+    auto command{ frameForTest(MsgType::MoveTo, FrameDirection::MasterToSlave, 10U) };
+    writeI32(command, 10U, 90000);
+    writeI32(command, 14U, -30000);
+    writeU16(command, 18U, 250U);
+    recomputeCrc(command);
+    auto clockedOut{ FrameBuffer{} };
+    ASSERT_EQ(staging.onTransferComplete(command, clockedOut).error, DecodeError::None);
+
     const auto ack{ AckMsg{ .ackedMsgType = MsgType::MoveTo, .systemState = SystemState::Settling } };
     ASSERT_TRUE(staging.stageCommandReply(10U, ack));
 
@@ -788,7 +908,6 @@ TEST(FirmwareProtocolComprehensive, SlaveStagingTransactionAndPrecedence)
                                       .reserved = 0U } };
     ASSERT_TRUE(staging.enqueueAsync(event));
 
-    auto clockedOut{ FrameBuffer{} };
     auto nop{ frameForTest(MsgType::Nop, FrameDirection::MasterToSlave, 0U) };
     ASSERT_EQ(staging.onTransferComplete(nop, clockedOut).error, DecodeError::None);
     const auto ackDecoded{ decodeFrame(clockedOut, FrameDirection::SlaveToMaster) };
@@ -842,6 +961,115 @@ TEST(FirmwareProtocolComprehensive, SlaveReplyCannotBeOvertakenByAsyncEvent)
     ASSERT_EQ(replay.error, DecodeError::None);
     EXPECT_EQ(replay.header.msgType, MsgType::Ack);
     EXPECT_EQ(replay.header.ackSeq, 10U);
+}
+
+TEST(FirmwareProtocolComprehensive, DuplicateBeforeCommandReplyIsRejectedWithoutExecution)
+{
+    auto staging{ SlaveStaging<4U>{} };
+    auto command{ frameForTest(MsgType::MoveTo, FrameDirection::MasterToSlave, 10U) };
+    writeI32(command, 10U, 90000);
+    writeI32(command, 14U, -30000);
+    writeU16(command, 18U, 250U);
+    recomputeCrc(command);
+    auto clockedOut{ FrameBuffer{} };
+    ASSERT_EQ(staging.onTransferComplete(command, clockedOut).error, DecodeError::None);
+
+    ASSERT_EQ(staging.onTransferComplete(command, clockedOut).error, DecodeError::DuplicateSeq);
+    EXPECT_EQ(decodeFrame(clockedOut, FrameDirection::SlaveToMaster).header.msgType, MsgType::Idle);
+    EXPECT_FALSE(staging.dataReady());
+
+    const auto event{ UiEventMsg{ .eventType = UiEventType::ButtonPress,
+                                  .controlId = UiControlId::Select,
+                                  .rotaryDelta = 0,
+                                  .pairingRequestId = 0U,
+                                  .reserved = 0U } };
+    ASSERT_TRUE(staging.enqueueAsync(event));
+    EXPECT_EQ(decodeFrame(staging.currentTxFrame(), FrameDirection::SlaveToMaster).header.msgType,
+              MsgType::Idle);
+    EXPECT_FALSE(staging.dataReady());
+}
+
+TEST(FirmwareProtocolComprehensive, FailedCommandReplyPreservesPendingCommand)
+{
+    auto staging{ SlaveStaging<4U>{} };
+    auto command{ frameForTest(MsgType::MoveTo, FrameDirection::MasterToSlave, 10U) };
+    writeI32(command, 10U, 90000);
+    recomputeCrc(command);
+    auto clockedOut{ FrameBuffer{} };
+    ASSERT_EQ(staging.onTransferComplete(command, clockedOut).error, DecodeError::None);
+
+    const auto validAck{ AckMsg{ .ackedMsgType = MsgType::MoveTo, .systemState = SystemState::Moving } };
+    EXPECT_FALSE(staging.stageCommandReply(0U, validAck));
+    const auto invalidAck{ AckMsg{ .ackedMsgType = MsgType::Nop, .systemState = SystemState::Moving } };
+    EXPECT_FALSE(staging.stageCommandReply(10U, invalidAck));
+
+    ASSERT_TRUE(staging.stageCommandReply(10U, validAck));
+    const auto armedReply{ decodeFrame(staging.currentTxFrame(), FrameDirection::SlaveToMaster) };
+    ASSERT_EQ(armedReply.error, DecodeError::None);
+    EXPECT_EQ(armedReply.header.msgType, MsgType::Ack);
+    EXPECT_EQ(armedReply.header.seq, 1U);
+
+    const auto event{ MotionReadyMsg{ .actualTurntableMdeg = 90000,
+                                      .actualTiltMdeg = 0,
+                                      .commandSeq = 10U,
+                                      .motionFlags = 0U,
+                                      .reserved = 0U } };
+    ASSERT_TRUE(staging.enqueueAsync(event));
+    auto nop{ frameForTest(MsgType::Nop, FrameDirection::MasterToSlave, 0U) };
+    ASSERT_EQ(staging.onTransferComplete(nop, clockedOut).error, DecodeError::None);
+    EXPECT_EQ(decodeFrame(clockedOut, FrameDirection::SlaveToMaster).header.msgType, MsgType::Ack);
+    ASSERT_EQ(staging.onTransferComplete(nop, clockedOut).error, DecodeError::None);
+    EXPECT_EQ(decodeFrame(clockedOut, FrameDirection::SlaveToMaster).header.msgType, MsgType::MotionReady);
+}
+
+TEST(FirmwareProtocolComprehensive, AckValidRequiresNonZeroAckSequenceOnEncode)
+{
+    auto frame{ FrameBuffer{} };
+    const auto header{ FrameHeader{ .protocolVersion = PROTOCOL_VERSION,
+                                    .msgType = MsgType::Ack,
+                                    .flags = FrameFlags::AckValid,
+                                    .seq = 1U,
+                                    .ackSeq = 0U,
+                                    .payloadLength = AckMsg::WIRE_SIZE } };
+    const auto ack{ AckMsg{ .ackedMsgType = MsgType::MoveTo, .systemState = SystemState::Settling } };
+    EXPECT_EQ(encodeFrame(header, ack, frame).error, EncodeError::InvalidHeader);
+}
+
+TEST(FirmwareProtocolComprehensive, StaleCommandReplyAckSequenceIsRejectedWithoutMutation)
+{
+    auto staging{ SlaveStaging<4U>{} };
+    auto handshake{ frameForTest(MsgType::HandshakeReq, FrameDirection::MasterToSlave, 1U) };
+    handshake[10U] = PROTOCOL_VERSION;
+    recomputeCrc(handshake);
+    auto clockedOut{ FrameBuffer{} };
+    ASSERT_EQ(staging.onTransferComplete(handshake, clockedOut).error, DecodeError::None);
+
+    const auto staleAck{ AckMsg{ .ackedMsgType = MsgType::HandshakeReq,
+                                 .systemState = SystemState::HandshakePending } };
+    EXPECT_FALSE(staging.stageCommandReply(2U, staleAck));
+    const auto event{ UiEventMsg{ .eventType = UiEventType::ButtonPress,
+                                  .controlId = UiControlId::Select,
+                                  .rotaryDelta = 0,
+                                  .pairingRequestId = 0U,
+                                  .reserved = 0U } };
+    ASSERT_TRUE(staging.enqueueAsync(event));
+    EXPECT_FALSE(staging.dataReady());
+    EXPECT_FALSE(staging.hasPendingReply());
+
+    const auto reply{ HandshakeRespMsg{ .protocolVersion = PROTOCOL_VERSION,
+                                        .capabilities = McuCapabilities::None,
+                                        .fwMajor = 1U,
+                                        .fwMinor = 0U,
+                                        .fwPatch = 0U,
+                                        .systemState = SystemState::HandshakePending,
+                                        .reserved = 0U,
+                                        .faultFlags = FaultFlags::None,
+                                        .heartbeatTimeoutMs = DEFAULT_HOST_LOSS_TIMEOUT_MS } };
+    ASSERT_TRUE(staging.stageCommandReply(1U, reply));
+    const auto armed{ decodeFrame(staging.currentTxFrame(), FrameDirection::SlaveToMaster) };
+    ASSERT_EQ(armed.error, DecodeError::None);
+    EXPECT_EQ(armed.header.msgType, MsgType::HandshakeResp);
+    EXPECT_EQ(armed.header.seq, 2U);
 }
 
 TEST(FirmwareProtocolComprehensive, SlaveStagingPendingEventDrainsToIdle)
@@ -912,24 +1140,29 @@ TEST(FirmwareProtocolComprehensive, SlaveArmedFrameAndDedicatedReplySlot)
     ASSERT_TRUE(staging.enqueueAsync(event));
     const auto armedBefore{ staging.currentTxFrame() };
     const auto ack{ AckMsg{ .ackedMsgType = MsgType::MoveTo, .systemState = SystemState::Moving } };
+    auto command{ frameForTest(MsgType::MoveTo, FrameDirection::MasterToSlave, 10U) };
+    writeI32(command, 10U, 90000);
+    recomputeCrc(command);
+    auto clockedOut{ FrameBuffer{} };
+    ASSERT_EQ(staging.onTransferComplete(command, clockedOut).error, DecodeError::None);
+    EXPECT_EQ(clockedOut, armedBefore);
     ASSERT_TRUE(staging.stageCommandReply(10U, ack));
-    EXPECT_EQ(staging.currentTxFrame(), armedBefore);
-    EXPECT_TRUE(staging.hasPendingReply());
+    EXPECT_FALSE(staging.hasPendingReply());
 
     ASSERT_TRUE(staging.enqueueAsync(event));
     ASSERT_TRUE(staging.enqueueAsync(event));
     EXPECT_FALSE(staging.enqueueAsync(event));
-    EXPECT_TRUE(staging.hasPendingReply());
+    EXPECT_FALSE(staging.hasPendingReply());
 
     auto nop{ frameForTest(MsgType::Nop, FrameDirection::MasterToSlave, 0U) };
-    auto clockedOut{ FrameBuffer{} };
-    ASSERT_EQ(staging.onTransferComplete(nop, clockedOut).error, DecodeError::None);
-    EXPECT_EQ(clockedOut, armedBefore);
     ASSERT_EQ(staging.onTransferComplete(nop, clockedOut).error, DecodeError::None);
     const auto reply{ decodeFrame(clockedOut, FrameDirection::SlaveToMaster) };
     ASSERT_EQ(reply.error, DecodeError::None);
     EXPECT_EQ(reply.header.msgType, MsgType::Ack);
     EXPECT_EQ(reply.header.ackSeq, 10U);
+
+    ASSERT_EQ(staging.onTransferComplete(nop, clockedOut).error, DecodeError::None);
+    EXPECT_EQ(decodeFrame(clockedOut, FrameDirection::SlaveToMaster).header.msgType, MsgType::UiEvent);
 }
 
 TEST(FirmwareProtocolComprehensive, SlaveAutomaticNackBadCrcAndUnknownType)
@@ -1009,14 +1242,20 @@ TEST(FirmwareProtocolComprehensive, HandshakeClearsOccupiedReplySlot)
                                   .pairingRequestId = 0U,
                                   .reserved = 0U } };
     ASSERT_TRUE(staging.enqueueAsync(event));
+    auto heartbeat{ frameForTest(MsgType::Heartbeat, FrameDirection::MasterToSlave, 7U) };
+    writeU32(heartbeat, 10U, 123456U);
+    recomputeCrc(heartbeat);
+    auto clockedOut{ FrameBuffer{} };
+    ASSERT_EQ(staging.onTransferComplete(heartbeat, clockedOut).error, DecodeError::None);
     const auto oldAck{ AckMsg{ .ackedMsgType = MsgType::Heartbeat, .systemState = SystemState::Idle } };
     ASSERT_TRUE(staging.stageCommandReply(7U, oldAck));
-    EXPECT_TRUE(staging.hasPendingReply());
+    EXPECT_FALSE(staging.hasPendingReply());
+    EXPECT_EQ(decodeFrame(staging.currentTxFrame(), FrameDirection::SlaveToMaster).header.msgType,
+              MsgType::Ack);
 
     auto handshake{ frameForTest(MsgType::HandshakeReq, FrameDirection::MasterToSlave, 1U) };
     handshake[10U] = PROTOCOL_VERSION;
     recomputeCrc(handshake);
-    auto clockedOut{ FrameBuffer{} };
     ASSERT_EQ(staging.onTransferComplete(handshake, clockedOut).error, DecodeError::None);
 
     const auto handshakeResp{ HandshakeRespMsg{ .protocolVersion = PROTOCOL_VERSION,
@@ -1070,6 +1309,11 @@ TEST(FirmwareProtocolComprehensive, SlaveCollisionReplyPrecedence)
 TEST(FirmwareProtocolComprehensive, SlaveHeartbeatUsesStatusRespAndSequenceWrap)
 {
     auto staging{ SlaveStaging<4U>{} };
+    auto heartbeat{ frameForTest(MsgType::Heartbeat, FrameDirection::MasterToSlave, 42U) };
+    writeU32(heartbeat, 10U, 123456U);
+    recomputeCrc(heartbeat);
+    auto clockedOut{ FrameBuffer{} };
+    ASSERT_EQ(staging.onTransferComplete(heartbeat, clockedOut).error, DecodeError::None);
     const auto status{ StatusRespMsg{ .systemState = SystemState::Idle,
                                       .limitFlags = LimitFlags::None,
                                       .faultFlags = FaultFlags::None,
@@ -1080,7 +1324,6 @@ TEST(FirmwareProtocolComprehensive, SlaveHeartbeatUsesStatusRespAndSequenceWrap)
                                       .lastMotionSeq = 42U } };
     ASSERT_TRUE(staging.stageCommandReply(42U, status));
     auto nop{ frameForTest(MsgType::Nop, FrameDirection::MasterToSlave, 0U) };
-    auto clockedOut{ FrameBuffer{} };
     ASSERT_EQ(staging.onTransferComplete(nop, clockedOut).error, DecodeError::None);
     const auto reply{ decodeFrame(clockedOut, FrameDirection::SlaveToMaster) };
     ASSERT_EQ(reply.error, DecodeError::None);
@@ -1105,7 +1348,14 @@ TEST(FirmwareProtocolComprehensive, SlaveFullSequenceWrapCheck)
     std::uint16_t seqAtFfff{ 0U };
     std::uint16_t seqAtOne{ 0U };
     for (std::uint32_t index{ 1U }; index <= 65536U; ++index) {
-        if (!staging.stageCommandReply(static_cast<std::uint16_t>(index == 65536U ? 1U : index), ack)) {
+        const auto masterSeq{ static_cast<std::uint16_t>(index == 65536U ? 1U : index) };
+        auto heartbeat{ frameForTest(MsgType::Heartbeat, FrameDirection::MasterToSlave, masterSeq) };
+        writeU32(heartbeat, 10U, index);
+        recomputeCrc(heartbeat);
+        if (staging.onTransferComplete(heartbeat, clockedOut).error != DecodeError::None) {
+            wrapMismatch = true;
+        }
+        if (!staging.stageCommandReply(masterSeq, ack)) {
             wrapMismatch = true;
         }
         if (staging.onTransferComplete(nop, clockedOut).error != DecodeError::None) {

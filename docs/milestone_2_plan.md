@@ -115,12 +115,15 @@ Trailer     |       (0 .. 52 Bytes, LE)         |     (all 0x00, 52 - N Bytes)  
   4. `magic` check (`[0..1] == 0x5853`): mismatch → `BadMagic` (ignore bus fault without Nack).
   5. `crc16` check: mismatch → `BadCrc`.
   6. `version` check: mismatch → `UnsupportedVersion` with trusted raw sequence/type preserved.
-  7. `flags`: reserved bits or master `flags != 0` → `InvalidFlags`.
+  7. `flags`: reserved bits, master `flags != 0`, or `AckValid = 1` with
+     `ackSeq = 0` → `InvalidFlags`.
   8. `ackSeq`: if `AckValid = 0` and `ackSeq != 0` → `UnexpectedAckSeq`.
-  9. Direction check against `FrameDirection expectedDirection`: wrong master/slave message type → `WrongDirection`.
-  10. `msgType` lookup and exact length: unknown → `UnknownMsgType`; cap/length mismatch → `InvalidPayloadLength`.
-  11. Zero-padding check → `NonZeroPadding`.
-  12. Sequence-role and message semantics/ranges/text/reserved fields → `InvalidPayloadValue`.
+  9. `payload_len > 52` → `InvalidPayloadLength`.
+  10. Unknown `msgType` → `UnknownMsgType`.
+  11. Direction check against `FrameDirection expectedDirection`: wrong master/slave message type → `WrongDirection`.
+  12. Exact known-message payload length mismatch → `InvalidPayloadLength`.
+  13. Zero-padding check → `NonZeroPadding`.
+  14. Sequence-role and message semantics/ranges/text/reserved fields → `InvalidPayloadValue`.
 
 ### 2.3 Sequence Numbers, Flags, `ACK`/`NACK` Rules & Version Handshake
 * **Sequence Counter (`seq`):**
@@ -214,7 +217,7 @@ All payload offsets below are **payload-relative (`0 .. payloadLen - 1`)**; add 
 ### 2.7 Concrete Header Architecture & C++20 Signatures
 Remove `src/firmware/shared/protocol/include/protocol_placeholder.hpp` and create modular, single-responsibility headers under `src/firmware/shared/protocol/include/svx/firmware/protocol/` complying strictly with `.clang-tidy` (`custom-brace-initialization`, `modernize-use-designated-initializers`, `CamelCase` types/enums, `camelBack` functions/fields, `UPPER_CASE` global constants, `m_` private members):
 
-* `include/svx/firmware/protocol/endian.hpp` — Pure `constexpr` little-endian readers/writers (`readLeU16`, `readLeU32`, `readLeI16`, `readLeI32`, `writeLeU16`, `writeLeU32`, `writeLeI16`, `writeLeI32`) operating on `std::span<const std::uint8_t>` / `std::span<std::uint8_t>` via unsigned shifts and masks (zero UB, zero unaligned pointer casts, zero `-Wconversion` warnings).
+* `include/svx/firmware/protocol/wire.hpp` — Pure `constexpr` little-endian readers/writers (`readU16`, `readU32`, `readI16`, `readI32`, `writeU16`, `writeU32`, `writeI16`, `writeI32`) operating on `std::span<const std::uint8_t>` / `std::span<std::uint8_t>` via unsigned shifts and masks (zero UB, zero unaligned pointer casts, zero `-Wconversion` warnings).
 * `include/svx/firmware/protocol/crc16.hpp` — `constexpr` 256-entry `CRC16_CCITT_TABLE` generator and `crc16Ccitt(std::span<const std::uint8_t> data) noexcept`, plus `static_assert` verifying `crc16Ccitt("123456789") == 0x29B1U` at compile time.
 * `include/svx/firmware/protocol/types.hpp` — Wire constants (`PROTOCOL_VERSION`, `FRAME_MTU`, `FRAME_HEADER_SIZE`, `FRAME_CRC_SIZE`, `MAX_PAYLOAD_SIZE`, `FRAME_MAGIC`, `HEARTBEAT_PERIOD_MS`, `DEFAULT_HOST_LOSS_TIMEOUT_MS`), `FrameBuffer = std::array<std::uint8_t, FRAME_MTU>`, `FrameHeader`, `MessageType`, `FrameDirection`, `FrameFlags`, `NackReason`, `SystemState`, `FaultFlags`, `LimitFlags`, `UiScreenMode`, `PcLinkFlags`, `PairingPromptAction`, `UiEventType`, `UiControlId`, `ShutdownReason`, `ShutdownAckStatus`, `EncodeError`, `DecodeError`, and `constexpr expectedPayloadLength(MessageType)`.
 * `include/svx/firmware/protocol/messages.hpp` — Strongly typed POD-like C++20 value structs (`NopMsg`, `IdleMsg`, `AckMsg`, `NackMsg`, `HandshakeReqMsg`, `HandshakeRespMsg`, `HeartbeatMsg`, `HomeAllMsg`, `MoveToMsg`, `SetLedMsg`, `EmergencyStopMsg`, `ClearFaultsMsg`, `GetStatusMsg`, `MotionReadyMsg`, `StatusRespMsg`, `SetUiStatusMsg`, `SetPairingPromptMsg`, `UiEventMsg`, `ShutdownReqMsg`, `ShutdownAckMsg`), each with `WIRE_SIZE` constant, `operator==`, and explicit `encodePayload` / `decodePayload` methods. Also provides a zero-heap tagged union / `DecodedMessage` (avoiding `std::variant` `std::bad_variant_access` exception machinery under `-fno-exceptions` if any library path touches throwing accessors—either a small custom discriminated union or `std::get_if`-only wrapper verified under ARM `-fno-exceptions -fno-rtti`!).
@@ -264,8 +267,8 @@ Remove `src/firmware/shared/protocol/include/protocol_placeholder.hpp` and creat
 * `include/svx/firmware/protocol/SlaveStaging.hpp` — Zero-heap `SlaveChannel<std::size_t AsyncQueueCapacity = 4U>` state machine modeling exact next-transfer SPI Slave TX staging:
   * Pre-populates `Idle` at construction (`dataReady() == false`).
   * `enqueueAsync(const TMessage& msg)` encodes an asynchronous Slave event (`MotionReady`, `UiEvent`, `ShutdownReq`, or unsolicited `StatusResp`) into a fixed static ring buffer; if `Idle` is currently armed, promotes it immediately into the active TX slot and sets `dataReady() == true`.
-  * `stageCommandReply(std::uint16_t ackSeq, const TMessage& reply)` stages the immediate reply to the Master's command (`HandshakeResp`, `StatusResp`, `Ack`, `Nack`) so it takes precedence on transfer `N+1` while preserving any queued async events behind it (`FrameFlags::PendingEvent`).
-  * `onTransferComplete(std::span<const std::uint8_t, FRAME_MTU> mosiRx, FrameBuffer& clockedOutMiso)` atomically captures the `MISO` frame that was just clocked out on transfer `N`, decodes `mosiRx` according to the `DecodeError` → `NackReason` mapping (including deterministic uncorrelated `BadCrc`; `BadMagic` is ignored without Nack), advances the next staged TX frame + `PendingEvent` flag, and updates `dataReady()`.
+  * `stageCommandReply(std::uint16_t ackSeq, const TMessage& reply)` stages the immediate reply to the Master's command (`HandshakeResp`, `StatusResp`, `Ack`, `Nack`) so it takes precedence on transfer `N+1` while preserving any queued async events behind it (`FrameFlags::PendingEvent`). It accepts only the non-zero sequence of the currently awaiting command when no reply is already pending; the `m_awaitingReply` gate blocks async events until this matching reply is staged.
+  * `onTransferComplete(std::span<const std::uint8_t, FRAME_MTU> mosiRx, FrameBuffer& clockedOutMiso)` atomically captures the `MISO` frame that was just clocked out on transfer `N`, decodes `mosiRx` according to the `DecodeError` → `NackReason` mapping (including deterministic uncorrelated `BadCrc`; `BadMagic` is ignored without Nack), advances the next staged TX frame + `PendingEvent` flag, and updates `dataReady()`. Duplicate command sequences return `DuplicateSeq` and are never re-executed, including duplicates received before reply staging; once available, the cached reply is replayed into the next transfer.
 * `include/svx/firmware/protocol/protocol.hpp` — Single umbrella header including all six headers above.
 
 ---
@@ -283,7 +286,7 @@ Write the human- and agent-readable byte-level specification first (contract-fir
 #### Key Technical Details & Constraints
 1. Document physical/link assumptions: `SPI0` Mode 0 (`CPOL=0, CPHA=0`), MSB-first bit order, `FRAME_MTU = 64` B CS-framed DMA transfers, no COBS, `TXU0304` (3+1) + 1-channel unidirectional 1.8 V ↔ 3.3 V level shifting, and `DATA_READY` active-HIGH edge/level semantics for `libgpiod` v1.
 2. Document the exact 64-byte frame layout table (`magic = 0x5853`, `version = 1`, `msgType`, `flags`, `payloadLen`, `seq`, `ackSeq`, `payload[52]`, `crc16`), little-endian multi-byte encoding rules, and deterministic zero-padding `[10 + payloadLen .. 61]`.
-3. Specify **CRC-16/CCITT-FALSE** (`poly = 0x1021`, `init = 0xFFFF`, `refin = false`, `refout = false`, `xorout = 0x0000`, `"123456789"` → `0x29B1`, wire storage `[62] = LSB, [63] = MSB`) and the strict 12-step direction-aware `decodeFrame()` validation precedence (including `UnexpectedAckSeq` and `WrongDirection`).
+3. Specify **CRC-16/CCITT-FALSE** (`poly = 0x1021`, `init = 0xFFFF`, `refin = false`, `refout = false`, `xorout = 0x0000`, `"123456789"` → `0x29B1`, wire storage `[62] = LSB, [63] = MSB`) and the strict 14-step direction-aware `decodeFrame()` validation precedence (including `UnexpectedAckSeq` and `WrongDirection`).
 4. Provide ASCII timing diagrams for: (a) `HandshakeReq` → `HandshakeResp` and version-mismatch → `Nack(UnsupportedVersion)`; (b) normal command → next-transfer `Ack` → async `MotionReady` after `settleMs` (explicitly noting **no** `timestamp_us` and Jetson `MotionReady + 1 exposure` frame discard); (c) simultaneous Master command + Slave async event collision (`Case B`); (d) CRC/framing fault → `Nack` + resync; (e) `100 ms` `Heartbeat` & `500 ms` host-loss motor stop; and (f) power-button `ShutdownReq` → `ShutdownAck` → `Ack` → `MOD_SLEEP*` sequence.
 5. Tabulate all 20 messages, every enum (`MessageType`, `FrameFlags`, `NackReason`, `SystemState`, `FaultFlags`, `LimitFlags`, UI & shutdown enums), valid parameter ranges, and at least 3 worked hexadecimal wire-frame examples.
 
@@ -292,13 +295,13 @@ Write the human- and agent-readable byte-level specification first (contract-fir
 
 ---
 
-### Step 2: Implement Core Header-Only Primitives (`endian.hpp`, `crc16.hpp`, `types.hpp`)
+### Step 2: Implement Core Header-Only Primitives (`wire.hpp`, `crc16.hpp`, `types.hpp`)
 
 #### Objective & Rationale
 Build the allocation-free, `constexpr`-capable foundational building blocks (explicit LE byte serialization, CRC-16/CCITT-FALSE, wire constants, and enums) with compile-time `static_assert` self-tests.
 
 #### Files / Artifacts to Create or Update
-* `src/firmware/shared/protocol/include/svx/firmware/protocol/endian.hpp`
+* `src/firmware/shared/protocol/include/svx/firmware/protocol/wire.hpp`
 * `src/firmware/shared/protocol/include/svx/firmware/protocol/crc16.hpp`
 * `src/firmware/shared/protocol/include/svx/firmware/protocol/types.hpp`
 
@@ -327,7 +330,7 @@ Implement all 20 strongly typed message structs, explicit byte-by-byte payload e
 * `src/firmware/shared/protocol/include/svx/firmware/protocol/codec.hpp`
 
 #### Key Technical Details & Constraints
-1. **Zero Packed-Struct Casts:** Never use `__attribute__((packed))`, `#pragma pack`, or `reinterpret_cast<const Foo*>(buf)`. Every field is serialized/deserialized at its exact `OFFSET_*` constant using `endian.hpp` helpers and `std::copy_n` / loop copy for fixed `std::array<std::uint8_t, 4>` IPv4 octets and `std::array<char, N>` ASCII buffers.
+1. **Zero Packed-Struct Casts:** Never use `__attribute__((packed))`, `#pragma pack`, or `reinterpret_cast<const Foo*>(buf)`. Every field is serialized/deserialized at its exact `OFFSET_*` constant using `wire.hpp` helpers and `std::copy_n` / loop copy for fixed `std::array<std::uint8_t, 4>` IPv4 octets and `std::array<char, N>` ASCII buffers.
 2. **Compile-Time Offset & Size `static_assert`s:**
    * Define named `OFFSET_*` constants and `WIRE_SIZE` on every message struct and `static_assert` that the last field's `OFFSET + FIELD_SIZE == WIRE_SIZE`, `WIRE_SIZE <= MAX_PAYLOAD_SIZE`, and `expectedPayloadLength(MessageType::X) == XMsg::WIRE_SIZE` for all 20 message types.
    * Explicitly verify via `static_assert` that `MotionReadyMsg` has `WIRE_SIZE == 12U` (`actualTurntableMdeg`, `actualTiltMdeg`, `commandSeq`, `motionFlags`, `reserved`) and no timestamp member.
@@ -399,22 +402,19 @@ Replace `test_protocol_smoke.cpp` with a thorough, deterministic GoogleTest suit
 
 #### Files / Artifacts to Create or Update
 * `src/firmware/shared/protocol/tests/CMakeLists.txt`
-* `src/firmware/shared/protocol/tests/test_crc16.cpp`
-* `src/firmware/shared/protocol/tests/test_golden_vectors.cpp`
-* `src/firmware/shared/protocol/tests/test_codec_validation_and_fuzz.cpp`
-* `src/firmware/shared/protocol/tests/test_slave_next_transfer.cpp`
-* Delete `src/firmware/shared/protocol/tests/test_protocol_smoke.cpp`
+* `src/firmware/shared/protocol/tests/test_protocol_comprehensive.cpp`
+* `src/firmware/shared/protocol/tests/test_protocol_smoke.cpp`
 
 #### Key Technical Details & Constraints
-1. **`test_crc16.cpp`:**
+1. **`test_protocol_comprehensive.cpp` CRC and framing coverage:**
    * Standard check vector `"123456789"` → `0x29B1`; empty span → `0xFFFF`; single-byte `0x00` and `0xFF` vectors.
    * **Exhaustive single-bit-flip detection:** For every one of the 20 message types, encode a valid 64-byte frame, flip each of the $64 \times 8 = 512$ bits individually (`10,240` mutated frames), and assert 100% are rejected (`BadCrc` or `BadMagic` when bit flip lands in `[0..1]`).
    * Double-bit-flip and 16-bit burst-error rejection tests across header, payload, padding, and CRC bytes.
-2. **`test_golden_vectors.cpp`:**
+2. **`test_protocol_comprehensive.cpp` golden-vector coverage:**
    * **Exact byte-by-byte little-endian golden wire verification** for all 20 `MessageType`s (`Nop`, `Idle`, `Ack`, `Nack`, `HandshakeReq`, `HandshakeResp`, `Heartbeat`, `HomeAll`, `MoveTo` including negative millidegree angles, `SetLed`, `EmergencyStop`, `ClearFaults`, `GetStatus`, `MotionReady`, `StatusResp` including negative `mcuTempDeciC`, `SetUiStatus` with `192.168.55.1` + LAN IPv4 + progress, `SetPairingPrompt` with LAN IPv4 + code + client label, `UiEvent` with negative `rotaryDelta` + `pairingRequestId`, `ShutdownReq`, `ShutdownAck`).
    * Round-trip encode → decode equality + boundary value tests (min/max `turntableMdeg` `[-360000, +720000]`, min/max `tiltMdeg` `[-45000, +90000]`, `settleMs = 0` and `10000`, `pwmPermille = 0` and `1000`, zero-length payloads, max-length `SetUiStatus` 48 B payload, full 32-char / 24-char ASCII strings without NUL vs NUL-padded).
    * Compile-time / runtime assertions confirming sizes and byte offsets match `docs/protocol_spec.md` tables.
-3. **`test_codec_validation_and_fuzz.cpp`:**
+3. **`test_protocol_comprehensive.cpp` validation and fuzz coverage:**
    * **Negative & malformed buffer tests:** `decodeFrameRaw(nullptr, 64)` → `NullBuffer`; `encodeFrameRaw(..., nullptr, 64)` → `NullBuffer`; truncated spans (`0, 1, 9, 10, 63` bytes) → `TruncatedFrame`; oversized spans (`65, 128, 4096` bytes) → `OversizedFrame`.
    * **Dead/floating bus rejection:** All-`0x00` (64 bytes) → `BadMagic`; all-`0xFF` (64 bytes) → `BadMagic`.
    * **Header/payload corruption:** Valid CRC recomputed over frames with wrong `version` (`0`, `2`, `255`) → `UnsupportedVersion` (preserving `rawSeq` and `rawMsgType`); unknown `msgType` (`0x00`, `0x7F`, `0xFF`) → `UnknownMsgType`; wrong `payloadLen` for known `msgType` or `payloadLen > 52` → `InvalidPayloadLength`; reserved `flags` bit set → `InvalidFlags`; non-zero byte in padding `[10 + payloadLen .. 61]` (even with recomputed valid CRC!) → `NonZeroPadding`; out-of-range parameter (`pwmPermille = 1001`, `settleMs = 10001`, non-zero reserved payload byte) → `InvalidPayloadValue`.
@@ -423,7 +423,7 @@ Replace `test_protocol_smoke.cpp` with a thorough, deterministic GoogleTest suit
      * `500,000` uniformly random 64-byte frames + random-length (`0..128` B) buffers; and
      * `500,000` structured mutations of valid frames (random 1..8 byte corruptions with and without recomputed `magic`/header fields).
      * Asserts **zero crashes/UB** and **zero frames ever accepted whose recomputed CRC-16 over `[0..61]` mismatches `[62..63]`** (completes in `< 1.5 s` in Debug, `< 0.3 s` in Release).
-4. **`test_slave_next_transfer.cpp`:**
+4. **`test_protocol_comprehensive.cpp` next-transfer staging coverage:**
    * Simulates full-duplex SPI CS transfers (`Transfer 0 .. N`):
      * Transfer `0`: Master sends `HandshakeReq(seq=1)` → receives initial `Idle`; `DATA_READY` transitions `false -> true`.
      * Transfer `1`: Master sends `Nop(seq=0)` → receives `HandshakeResp(ackSeq=1, flags=AckValid)`; `DATA_READY` transitions `true -> false`.
@@ -474,7 +474,7 @@ Run the complete CI gate sequence inside `solvox-devcontainer:m1` exactly as `.g
   [Step 1: docs/protocol_spec.md — Lock 64B Wire Layout, CRC-16, Timing & 20 Messages]
                                            |
                                            v
-  [Step 2: Core Primitives — endian.hpp, crc16.hpp, types.hpp + constexpr static_asserts]
+  [Step 2: Core Primitives — wire.hpp, crc16.hpp, types.hpp + constexpr static_asserts]
                                            |
                                            v
   [Step 3: Message Structs & Frame Codec — messages.hpp, codec.hpp (Zero-Cast LE)]
@@ -513,13 +513,13 @@ A milestone closes only when **every** exit criterion from `docs/PROJECT_SPEC.md
 | # | Milestone 2 Exit Criterion (`docs/PROJECT_SPEC.md` §7) | Implementing Step(s) | Automated Test / Gate | Required Evidence in Closing PR |
 | :-: | :--- | :--- | :--- | :--- |
 | **1** | `docs/protocol_spec.md` covers fixed frame size/MTU, byte offsets, exact CRC-16-CCITT parameters + check value, `seq`/`ACK`/`NACK`/error codes, next-transfer `DATA_READY` timing diagram, `PROTOCOL_VERSION` handshake + mismatch behavior, heartbeat & host-loss timeout, full §4.1 message catalog (incl. UI/OLED IPv4 status & LAN pairing prompt, no `timestamp_us` on `MOTION_READY`), and clean-shutdown sequence. | **Step 1** | Spec-to-header `static_assert` parity + PR review checklist | Committed `docs/protocol_spec.md` matching all `OFFSET_*` / `WIRE_SIZE` constants in `types.hpp` & `messages.hpp`. |
-| **2** | Round-trip of every message type in `motion-desktop-debug` (plus golden wire-byte LE verification and boundary values). | **Steps 3, 6** | `test_golden_vectors.cpp` in `ctest --preset motion-desktop-debug` & `scanner-desktop-debug` | Green `ctest` log showing all 20 message golden-vector & round-trip tests passing. |
-| **3** | CRC-16-CCITT check-value test (`"123456789"` → `0x29B1`) and exhaustive single-bit-flip detection. | **Steps 2, 6** | Compile-time `static_assert` in `crc16.hpp` + `test_crc16.cpp` (all 512 bit positions × 20 message types = 10,240 flips) | Green `ctest` log for `Crc16Test.*`. |
-| **4** | ≥ $10^6$-iteration random fuzz that never crashes and never accepts a CRC-mismatched frame. | **Steps 3, 6** | `test_codec_validation_and_fuzz.cpp` (`1,000,000` seeded iterations: `500k` uniform random + `500k` mutated valid frames) | Green `ctest` log in `motion-desktop-{debug,release}` & `scanner-desktop-{debug,release}` with runtime reported. |
-| **5** | Rejection of corrupted, truncated, oversized, `nullptr`, non-zero-padded, all-`0x00`, and all-`0xFF` frames. | **Steps 3, 6** | `test_codec_validation_and_fuzz.cpp` negative test suite | Green `ctest` log covering `NullBuffer`, `TruncatedFrame`, `OversizedFrame`, `BadMagic`, `BadCrc`, `InvalidFlags`, `InvalidPayloadLength`, `UnknownMsgType`, `NonZeroPadding`, and `InvalidPayloadValue`. |
-| **6** | Sequence rollover (`0xFFFE` → `0xFFFF` → `0x0001`, skipping reserved zero). | **Steps 3, 4, 6** | `test_codec_validation_and_fuzz.cpp` & `test_slave_next_transfer.cpp` | Green `ctest` log verifying protocol sequence rollover for `seq` and `ackSeq`. |
-| **7** | Next-transfer SPI slave reply model (reply to transfer $n$ clocked out on $n+1$, `DATA_READY` staging, and async collision safety). | **Steps 4, 6** | `test_slave_next_transfer.cpp` | Green `ctest` log proving transfer $n \to n+1$ causality, `Nop` non-`Ack` rule, `PendingEvent` chaining, and simultaneous command+event delivery. |
-| **8** | Version mismatch → `NACK` (`NackReason::UnsupportedVersion`). | **Steps 3, 4, 6** | `test_slave_next_transfer.cpp` & `test_codec_validation_and_fuzz.cpp` | Green `ctest` log verifying both header `version != 1` (with valid CRC) and `HandshakeReq` version mismatch stage `Nack(UnsupportedVersion)` on transfer $n+1$. |
+| **2** | Round-trip of every message type in `motion-desktop-debug` (plus golden wire-byte LE verification and boundary values). | **Steps 3, 6** | `FirmwareProtocolComprehensive.AllTwentyMessageTypesRoundTrip` and `GoldenWireVectors` in `test_protocol_comprehensive.cpp` | Green `ctest` log showing all 20 message golden-vector & round-trip tests passing. |
+| **3** | CRC-16-CCITT check-value test (`"123456789"` → `0x29B1`) and exhaustive single-bit-flip detection. | **Steps 2, 6** | `crc16.hpp` static assertions plus `FirmwareProtocolComprehensive.*` in `test_protocol_comprehensive.cpp` (all 512 bit positions × 20 message types = 10,240 flips) | Green `ctest` log for `FirmwareProtocolComprehensive.Crc16CcittFalseCheckValues` and `AllTwentyMessageTypesRejectAllSingleBitMutations`. |
+| **4** | ≥ $10^6$-iteration random fuzz that never crashes and never accepts a CRC-mismatched frame. | **Steps 3, 6** | `FirmwareProtocolComprehensive.DeterministicMutationFuzz` in `test_protocol_comprehensive.cpp` | Green `ctest` log in `motion-desktop-{debug,release}` & `scanner-desktop-{debug,release}` with runtime reported. |
+| **5** | Rejection of corrupted, truncated, oversized, `nullptr`, non-zero-padded, all-`0x00`, and all-`0xFF` frames. | **Steps 3, 6** | `FirmwareProtocolComprehensive.DirectionAwareMalformedFrames` in `test_protocol_comprehensive.cpp` | Green `ctest` log covering `NullBuffer`, `TruncatedFrame`, `OversizedFrame`, `BadMagic`, `BadCrc`, `InvalidFlags`, `InvalidPayloadLength`, `UnknownMsgType`, `NonZeroPadding`, and `InvalidPayloadValue`. |
+| **6** | Sequence rollover (`0xFFFE` → `0xFFFF` → `0x0001`, skipping reserved zero). | **Steps 3, 4, 6** | `FirmwareProtocolComprehensive.SlaveFullSequenceWrapCheck` and related round-trip tests | Green `ctest` log verifying protocol sequence rollover for `seq` and `ackSeq`. |
+| **7** | Next-transfer SPI slave reply model (reply to transfer $n$ clocked out on $n+1$, `DATA_READY` staging, and async collision safety). | **Steps 4, 6** | `FirmwareProtocolComprehensive.Slave*` tests in `test_protocol_comprehensive.cpp` | Green `ctest` log proving transfer $n \to n+1$ causality, duplicate suppression/replay, `Nop` non-`Ack` rule, `PendingEvent` chaining, and simultaneous command+event delivery. |
+| **8** | Version mismatch → `NACK` (`NackReason::UnsupportedVersion`). | **Steps 3, 4, 6** | `FirmwareProtocolComprehensive.SlaveAutomaticNackBadCrcAndUnknownType` and codec validation tests | Green `ctest` log verifying both header `version != 1` (with valid CRC) and `HandshakeReq` version mismatch stage `Nack(UnsupportedVersion)` on transfer $n+1$. |
 | **9** | Headers compile in a `motion-stm32-debug` (and `release`) TU under full §3 `-Werror` flags; ELF has 0 heap symbols (`nm`); `static_assert`ed sizes/offsets match `protocol_spec.md`; 0 `clang-tidy` warnings (`custom-style.so`) and clean format/boundary gates. | **Steps 2–5, 7** | `build_presets.sh`, `verify_stm32_elf.py`, `format.sh --check`, `check_boundaries.sh`, `run_clang_tidy.py --host-only` & `--arm-only` | Green `ci.yml` PR run showing STM32 Flash/SRAM printout, `0` forbidden symbols, and `0` host + ARM `clang-tidy` warnings. |
 
 ---
@@ -528,7 +528,7 @@ A milestone closes only when **every** exit criterion from `docs/PROJECT_SPEC.md
 
 1. **Integer Promotion & `-Wconversion` Differences Between 64-Bit x86_64 and 32-Bit ARM Cortex-M4F:**
    * *Risk:* Bitwise shifts on `std::uint8_t` / `std::uint16_t` promote to 32-bit signed `int` in C++, and `std::size_t` is 64-bit on x86_64 (`motion-desktop-*`, `scanner-desktop-*`) but 32-bit on Cortex-M4F (`motion-stm32-*`), which can trigger `-Wconversion -Werror` or `clang-tidy` narrowing diagnostics on only one target.
-   * *Mitigation:* Perform explicit narrow casts (`static_cast<std::uint8_t>((value >> 8U) & 0xFFU)`) in `endian.hpp`/`crc16.hpp`, compile `<svx/firmware/protocol/protocol.hpp>` inside `src/firmware/motion/app/` (Step 5), and run **both** `run_clang_tidy.py --host-only` and `run_clang_tidy.py --arm-only`.
+   * *Mitigation:* Perform explicit narrow casts (`static_cast<std::uint8_t>((value >> 8U) & 0xFFU)`) in `wire.hpp`/`crc16.hpp`, compile `<svx/firmware/protocol/protocol.hpp>` inside `src/firmware/motion/app/` (Step 5), and run **both** `run_clang_tidy.py --host-only` and `run_clang_tidy.py --arm-only`.
 2. **`std::variant` Exception / RTTI / Code-Bloat Hazards Under `-fno-exceptions -fno-rtti`:**
    * *Risk:* Accidental use of `std::get<T>` or `std::visit` on certain Newlib/libstdc++ configurations can reference `__throw_bad_variant_access` or inflate Cortex-M4F `.text` tables across 20 alternatives.
    * *Mitigation:* Implement `DecodedMessage` in `messages.hpp` as an explicit, trivially copyable tagged `union` with safe pointer-returning `as<T>()` accessors (`nullptr` on tag mismatch), guaranteeing zero exception symbols (`scripts/verify_stm32_elf.py`) and minimal ARM code size.

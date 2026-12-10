@@ -79,18 +79,21 @@ namespace svx::firmware::protocol
           -> bool
         {
             static_assert(isCommandReplyMessage<TMessage>());
-            m_awaitingReply = false;
+            if (ackSeq == 0U || !m_awaitingReply || !m_hasLastMasterSeq || ackSeq != m_lastMasterSeq ||
+                m_pendingReplyValid) {
+                return false;
+            }
             auto frame{ FrameBuffer{} };
-            if (ackSeq == 0U || !encodeSlaveFrame(reply, FrameFlags::AckValid, ackSeq, frame)) {
+            if (!encodeSlaveFrame(reply, FrameFlags::AckValid, ackSeq, frame)) {
                 return false;
             }
             m_pendingReplyFrame = frame;
             m_pendingReplyValid = true;
             m_awaitingReply = false;
+            m_lastReplyAckSeq = ackSeq;
+            m_lastReplyFrame = frame;
+            m_hasLastReply = true;
             armNextFrameIfIdle();
-            m_cachedReplySeq = ackSeq;
-            m_cachedReplyFrame = frame;
-            m_cachedReplyValid = true;
             return true;
         }
 
@@ -132,19 +135,22 @@ namespace svx::firmware::protocol
 
             if (decoded.header.msgType == MsgType::HandshakeReq) {
                 resetSession();
-                m_lastMasterSeq = 0U;
-                m_cachedReplyValid = false;
             }
-            else if (m_lastMasterSeq == decoded.header.seq && m_cachedReplyValid &&
-                     m_cachedReplySeq == decoded.header.seq) {
-                if (!m_pendingReplyValid) {
-                    (void)queueCachedReply();
+            else if (m_hasLastMasterSeq && m_lastMasterSeq == decoded.header.seq) {
+                if (m_hasLastReply && m_lastReplyAckSeq == decoded.header.seq) {
+                    if (!m_pendingReplyValid) {
+                        (void)queueLastReply();
+                    }
+                }
+                else {
+                    m_awaitingReply = true;
                 }
                 armNextFrameIfIdle();
                 decoded.error = DecodeError::DuplicateSeq;
                 return decoded;
             }
             m_lastMasterSeq = decoded.header.seq;
+            m_hasLastMasterSeq = true;
             m_awaitingReply = true;
             return decoded;
         }
@@ -152,10 +158,13 @@ namespace svx::firmware::protocol
         constexpr void resetSession() noexcept
         {
             m_awaitingReply = false;
+            m_pendingReplyFrame = {};
             m_pendingReplyValid = false;
             m_lastMasterSeq = 0U;
-            m_cachedReplySeq = 0U;
-            m_cachedReplyValid = false;
+            m_hasLastMasterSeq = false;
+            m_lastReplyAckSeq = 0U;
+            m_lastReplyFrame = {};
+            m_hasLastReply = false;
         }
 
         [[nodiscard]] constexpr auto onTransferComplete(const std::uint8_t* mosiData,
@@ -280,12 +289,12 @@ namespace svx::firmware::protocol
                        std::span<const std::uint8_t>{ m_armedFrame }.first(HEADER_SIZE + MAX_PAYLOAD_SIZE)));
         }
 
-        [[nodiscard]] constexpr auto queueCachedReply() noexcept -> bool
+        [[nodiscard]] constexpr auto queueLastReply() noexcept -> bool
         {
-            if (m_pendingReplyValid) {
+            if (m_pendingReplyValid || !m_hasLastReply) {
                 return false;
             }
-            m_pendingReplyFrame = m_cachedReplyFrame;
+            m_pendingReplyFrame = m_lastReplyFrame;
             m_pendingReplyValid = true;
             return true;
         }
@@ -335,9 +344,10 @@ namespace svx::firmware::protocol
         std::size_t m_queueCount{ 0U };
         std::uint16_t m_nextSlaveSeq{ 1U };
         std::uint16_t m_lastMasterSeq{ 0U };
-        std::uint16_t m_cachedReplySeq{ 0U };
-        bool m_cachedReplyValid{ false };
-        FrameBuffer m_cachedReplyFrame{};
+        bool m_hasLastMasterSeq{ false };
+        std::uint16_t m_lastReplyAckSeq{ 0U };
+        bool m_hasLastReply{ false };
+        FrameBuffer m_lastReplyFrame{};
         bool m_awaitingReply{ false };
     };
 
