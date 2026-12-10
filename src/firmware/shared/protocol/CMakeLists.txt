@@ -1,0 +1,20 @@
+add_library(svx_firmware_protocol INTERFACE)
+add_library(svx::firmware::protocol ALIAS svx_firmware_protocol)
+
+target_sources(
+    svx_firmware_protocol
+    INTERFACE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include/protocol_placeholder.hpp"
+)
+
+target_compile_features(
+    svx_firmware_protocol
+    INTERFACE
+    cxx_std_20
+)
+
+target_include_directories(
+    svx_firmware_protocol
+    INTERFACE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+)
