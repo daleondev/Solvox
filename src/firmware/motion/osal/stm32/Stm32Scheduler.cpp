@@ -1,4 +1,4 @@
-#include "stm32_scheduler.hpp"
+#include "Stm32Scheduler.hpp"
 
 namespace svx::stm32::osal
 {

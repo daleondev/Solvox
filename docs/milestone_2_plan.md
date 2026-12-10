@@ -261,7 +261,7 @@ Remove `src/firmware/shared/protocol/include/protocol_placeholder.hpp` and creat
       [[nodiscard]] constexpr std::optional<NackReason> toNackReason(DecodeError error) noexcept;
   } // namespace svx::firmware::protocol
   ```
-* `include/svx/firmware/protocol/slave_staging.hpp` — Zero-heap `SlaveChannel<std::size_t AsyncQueueCapacity = 4U>` state machine modeling exact next-transfer SPI Slave TX staging:
+* `include/svx/firmware/protocol/SlaveStaging.hpp` — Zero-heap `SlaveChannel<std::size_t AsyncQueueCapacity = 4U>` state machine modeling exact next-transfer SPI Slave TX staging:
   * Pre-populates `Idle` at construction (`dataReady() == false`).
   * `enqueueAsync(const TMessage& msg)` encodes an asynchronous Slave event (`MotionReady`, `UiEvent`, `ShutdownReq`, or unsolicited `StatusResp`) into a fixed static ring buffer; if `Idle` is currently armed, promotes it immediately into the active TX slot and sets `dataReady() == true`.
   * `stageCommandReply(std::uint16_t ackSeq, const TMessage& reply)` stages the immediate reply to the Master's command (`HandshakeResp`, `StatusResp`, `Ack`, `Nack`) so it takes precedence on transfer `N+1` while preserving any queued async events behind it (`FrameFlags::PendingEvent`).
@@ -347,7 +347,7 @@ Implement all 20 strongly typed message structs, explicit byte-by-byte payload e
 Provide the reusable zero-heap next-transfer SPI Slave staging state machine (`SlaveChannel`), expose the clean `protocol.hpp` umbrella header, and update `src/firmware/shared/protocol/CMakeLists.txt` to export the finalized header set and remove `protocol_placeholder.hpp`.
 
 #### Files / Artifacts to Create or Update
-* `src/firmware/shared/protocol/include/svx/firmware/protocol/slave_staging.hpp`
+* `src/firmware/shared/protocol/include/svx/firmware/protocol/SlaveStaging.hpp`
 * `src/firmware/shared/protocol/include/svx/firmware/protocol/protocol.hpp`
 * `src/firmware/shared/protocol/CMakeLists.txt`
 * Delete `src/firmware/shared/protocol/include/protocol_placeholder.hpp`

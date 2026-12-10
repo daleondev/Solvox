@@ -1,4 +1,4 @@
-#include "desktop_system_hal.hpp"
+#include "DesktopSystemHal.hpp"
 
 namespace svx::stm32::hal
 {

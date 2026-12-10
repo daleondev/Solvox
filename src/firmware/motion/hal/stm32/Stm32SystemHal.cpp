@@ -1,4 +1,4 @@
-#include "stm32_system_hal.hpp"
+#include "Stm32SystemHal.hpp"
 
 namespace svx::stm32::hal
 {

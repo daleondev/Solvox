@@ -1,4 +1,4 @@
-#include "osal_factory.hpp"
+#include "OsalFactory.hpp"
 
 namespace svx::stm32::osal
 {

@@ -11,12 +11,12 @@ target_link_libraries(
 if(SVX_MOTION_PLATFORM STREQUAL "stm32")
     svx_apply_stm32_flags(svx_motion_app)
 
-    add_library(svx_motion_hal STATIC hal/stm32/hal_factory.cpp hal/stm32/stm32_system_hal.cpp)
+    add_library(svx_motion_hal STATIC hal/stm32/HalFactory.cpp hal/stm32/Stm32SystemHal.cpp)
     target_include_directories(
         svx_motion_hal PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/hal/stm32"
     )
 
-    add_library(svx_motion_osal STATIC osal/stm32/osal_factory.cpp osal/stm32/stm32_scheduler.cpp)
+    add_library(svx_motion_osal STATIC osal/stm32/OsalFactory.cpp osal/stm32/Stm32Scheduler.cpp)
     target_include_directories(
         svx_motion_osal PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/osal/stm32"
     )
@@ -57,12 +57,12 @@ if(SVX_MOTION_PLATFORM STREQUAL "stm32")
 else()
     svx_apply_host_cxx20_flags(svx_motion_app)
 
-    add_library(svx_motion_hal STATIC hal/desktop/desktop_system_hal.cpp hal/desktop/hal_factory.cpp)
+    add_library(svx_motion_hal STATIC hal/desktop/DesktopSystemHal.cpp hal/desktop/HalFactory.cpp)
     target_include_directories(
         svx_motion_hal PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/hal/desktop"
     )
 
-    add_library(svx_motion_osal STATIC osal/desktop/desktop_scheduler.cpp osal/desktop/osal_factory.cpp)
+    add_library(svx_motion_osal STATIC osal/desktop/DesktopScheduler.cpp osal/desktop/OsalFactory.cpp)
     target_include_directories(
         svx_motion_osal PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/osal/desktop"
     )

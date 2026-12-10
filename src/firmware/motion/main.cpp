@@ -1,6 +1,6 @@
-#include "app/firmware_runner.hpp"
-#include "hal_factory.hpp"
-#include "osal_factory.hpp"
+#include "HalFactory.hpp"
+#include "OsalFactory.hpp"
+#include "app/FirmwareRunner.hpp"
 
 int main()
 {

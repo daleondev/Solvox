@@ -8,7 +8,7 @@ target_sources(
               "${CMAKE_CURRENT_SOURCE_DIR}/include/svx/firmware/protocol/wire.hpp"
               "${CMAKE_CURRENT_SOURCE_DIR}/include/svx/firmware/protocol/messages.hpp"
               "${CMAKE_CURRENT_SOURCE_DIR}/include/svx/firmware/protocol/codec.hpp"
-              "${CMAKE_CURRENT_SOURCE_DIR}/include/svx/firmware/protocol/slave_staging.hpp"
+              "${CMAKE_CURRENT_SOURCE_DIR}/include/svx/firmware/protocol/SlaveStaging.hpp"
               "${CMAKE_CURRENT_SOURCE_DIR}/include/svx/firmware/protocol/protocol.hpp"
 )
 target_compile_features(
