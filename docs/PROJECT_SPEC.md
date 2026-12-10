@@ -211,6 +211,7 @@ solvox/
 ├── tools/
 │   ├── clang-tidy/                # Built once by tools preset -> build/tools/tools/clang-tidy/custom-style.so
 │   └── mock_device/               # Qt-based mock Solvox device server for client development
+├── scripts/                       # Reproducible devcontainer, formatting, preset, and verification entry points
 ├── docs/
 │   ├── PROJECT_SPEC.md            # This document
 │   ├── goal.jpeg                  # Desired end-result visual
@@ -288,6 +289,9 @@ compile-only in the x86_64 CUDA 10.2 container and therefore explicitly opts in 
 production fails unless `CMAKE_SYSTEM_PROCESSOR` is `aarch64` or `arm64`.
 
 ## 6. Test & Verification Strategy (Agent Obligations)
+
+Repository-local `scripts/` are the canonical, container-compatible entry
+points for formatting, boundary, preset, STM32, and static-analysis checks.
 
 Every code change must be verified from the repository root using the
 orthogonal presets in §5.1:
