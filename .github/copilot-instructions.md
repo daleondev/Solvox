@@ -3,32 +3,33 @@
 This repository contains the **Solvox** project (autonomous 3D scanning & CAD inspection station). Always read `docs/PROJECT_SPEC.md` first for architectural or interface questions (roadmap: §7, 11 milestones with exit criteria; living-architecture policy: §8).
 
 ## 1. Domains & Strict Architectural Boundaries
-The monorepo contains **2 target firmware projects** (`firmware/stm32/`, `firmware/jetson/`) + **1 native desktop application** (`apps/desktop_client/`), organized into 5 software domains, + **2 shared contracts** (`firmware/shared/protocol/`, `shared/desktop_api/`), plus development-only SIL tooling (`sim/`, `shared/sim_api/`, `firmware/stm32/src/hal/{factory,implementation}/linux/`, `scanner_app/src/platform/sim/`). Code may only cross domain boundaries via defined contracts (contracts may evolve only per §7 below):
-- **`firmware/shared/protocol/`:** Header-only C++20 fixed-size SPI DMA frames + CRC-16-CCITT + message structs (CS-framed, no COBS). Shared by Jetson (SPI Master) and STM32 (SPI Slave) with explicit **next-transfer SPI slave reply semantics**, `PROTOCOL_VERSION` handshake, periodic heartbeat/keepalive, UI button/status display updates (incl. PC-link IP addresses and LAN pairing prompt), and clean-shutdown request/ack messages (`MOTION_READY` carries encoder/step angles without `timestamp_us`). No platform dependencies, no heap allocation, little-endian wire encoding, explicit byte serialization (no packed-struct pointer casts), and fixed static MTU.
-- **`firmware/stm32/` (STM32G431 FreeRTOS C++20):** Static FreeRTOS allocation only (`configSUPPORT_STATIC_ALLOCATION = 1`, `configSUPPORT_DYNAMIC_ALLOCATION = 0`). Strict separation between `src/app/` (platform- and RTOS-independent, 100% host-testable), platform-neutral concepts in `src/hal/hal_concepts.hpp` and `src/osal/osal_concepts.hpp`, and symmetric `hal/{factory,implementation}/{stm32,linux}/` plus `osal/{factory,implementation}/{stm32,linux}/` implementations. Exactly one target-specific HAL and OSAL tree is linked (`SVX_STM32_PLATFORM=stm32|sim`, link-time seams, no virtual dispatch). The optional Debug CLI UART uses static DMA ring buffers in `src/hal/implementation/stm32/` (PTY in `src/hal/implementation/linux/`) and a low-priority static FreeRTOS task in `src/osal/` (strictly non-blocking, zero heap). Always-on MCU handles physical power-button / clean-shutdown signaling to Jetson (carrier power sequencing is enforced by a dedicated hardware power sequencer) and supports in-system ROM bootloader updates via Jetson-driven `NRST`/`BOOT0`. Turntable position uses magnetic/quadrature encoder; tilt axis is tracked via homing + step counting unless a second encoder is fitted.
-- **`firmware/jetson/cuda_core/` (CUDA 10.2 / C++14 / `sm_53`):** Must compile with `nvcc` + **GCC 8**. Exposes exclusively a **session-level `extern "C"` POD C-ABI** (`create` → `integrate` → `extract_mesh` → `align_and_compare` → `destroy` in `cuda_core_api.h`, valid in C11/C++14/C++20) with explicit `svx_*_destroy()` / `svx_*_free()` ownership functions; keeps filtering, background/turntable cropping, and ICP internal, and owns pose refinement, watertight base closure, and CAD-to-scan alignment. No STL types across the ABI boundary! Desktop GPU SIL (`jetson-cuda-sim`: CUDA 11.8–12.x, `53-virtual`, C++14) and the GPU-free `svx_cuda_core_cpuref` implement the same C-ABI; neither replaces Tier 2/3.
-- **`firmware/jetson/scanner_app/` (Jetson C++20 / GCC 11+):** Links against `cuda_core` and `librealsense2` (`-DFORCE_RSUSB_BACKEND=ON`), drives STM32 over `/dev/spidev0.0` + **`libgpiod` v1 API** on `DATA_READY` IRQ (L4T Kernel 4.9 does not support `libgpiod` v2), owns camera-to-turntable extrinsic calibration and initial `SE(3)` pose conversion, and in stop-and-go mode discards frames arriving before `MOTION_READY` + 1 exposure interval (no D415 hardware sync). Hosts the `desktop_link` TCP server (`src/link/`, port 47800, `shared/desktop_api`) in a dedicated non-blocking I/O thread; no Qt, no HTTP/Web server; the desktop client is never a safety channel. Hardware access only via `ICamera`/`ISpiLink`/`ISystemControl` selected at compile time (`SVX_SCANNER_PLATFORM=jetson|sim`, `src/platform/{jetson,sim}/`); Jetson builds never compile sim code.
-- **`firmware/jetson/yocto/meta-solvox/`:** Yocto Kirkstone (4.0 LTS) + `meta-tegra` (`kirkstone-l4t-r32.7.x`), L4T Kernel 4.9, boot via QSPI -> M.2 NVMe (`PCIE0` x4). Running `P3448-0000` on a custom carrier requires a **custom Yocto machine definition + bootloader pinmux configuration** (`SPI0`, `DATA_READY` GPIO, `PCIE0`, USB0 VBUS-detect), not just a `.dts` edit. Never modify upstream layers (`poky`, `meta-tegra`); keep all customizations in `firmware/jetson/yocto/meta-solvox/` via `.bbappend` files and custom recipes. `USB0` (USB-C "PC Link", device-only) runs a ConfigFS RNDIS + CDC-ECM gadget bridged as `sxbr0` = `192.168.55.1/24` with `systemd-networkd` DHCP server (no router/DNS) while keeping `FORCE_RECOVERY*` flashing; GbE (on-module RTL8111 on PCIe root port 1—keep `pci@2,0` enabled) uses DHCP + IPv4LL; `avahi-daemon` publishes `solvox.local` / `_solvox._tcp`. The Debug USB-C UART console stays strictly separate (no CDC-ACM on USB0).
-- **`shared/desktop_api/`:** Header-only C++20 PC ↔ Jetson TCP contract (24-byte LE frame header, CRC-32C, `Hello` major/minor versioning, control lease, chunked bulk ≤ 256 KiB with `BulkEnd` CRC, welded mesh wire format with NaN = no-deviation). Qt-free, OS-free, allocation-free codec; explicit LE serialization (no packed-struct casts); payload lengths validated against caps before allocation. Never includes `firmware/` headers. Spec: `docs/desktop_api_spec.md`.
-- **`shared/sim_api/` + `sim/` (SIL, development-only):** Header-only, OS-/allocation-/exception-free `sim_api` codec (16-byte `"SVXS"` header, LE, ≤ 4096 B datagrams) over `AF_UNIX SOCK_SEQPACKET` (`spi0.sock` one-datagram-per-CS-frame with next-transfer reply semantics, `drdy.sock` edge events, `plant.sock`, `cam.sock` + `memfd` frame ring, `control.sock`). `sim/` is a headless C++20 world (Embree CPU ray casting, D415 stereo-noise model, 2-axis plant with settling/limits/E-stop) + optional ImGui GUI; it depends only on `shared/sim_api` and `shared/desktop_api`. Nothing in `firmware/stm32/src/app`, the platform-neutral concept headers, `firmware/stm32/src/{hal,osal}/{factory,implementation}/stm32`, `scanner_app/src/platform/jetson`, or `apps/` may include `sim_api`.
-- **`apps/desktop_client/` (Qt ≥ 6.5 Quick / Quick 3D, C++20):** `src/core/` is Qt-free and host-testable; `src/qt/` holds thin QObject/QML adapters; rendering uses `QQuick3DGeometry` (32-byte interleaved vertex, U32 indices) + `CustomMaterial` heatmap via colormap texture. Links only `svx_desktop_api` + Qt—never `cuda_core`, `librealsense2`, `spidev`, `libgpiod`, or anything under `firmware/`. Export is device-authoritative.
+The monorepo uses a unified **`src/` tree** plus top-level **`yocto/`**. Cross-domain access is allowed only through named contracts:
+- **`src/firmware/shared/protocol/` (`svx::firmware::protocol`) + `tests/`:** Header-only C++20 CS-framed fixed-size SPI DMA frames with CRC-16-CCITT, explicit little-endian serialization, no COBS, no heap, and next-transfer slave replies. Preserve `PROTOCOL_VERSION`, heartbeat, UI/status, and clean-shutdown semantics.
+- **`src/firmware/motion/`:** `app/`, `hal/{concepts.hpp,stm32/,desktop/}`, `osal/{concepts.hpp,stm32/,desktop/}`, `linker/`, `tests/`. `app/` is platform/RTOS-independent; exactly one HAL and OSAL implementation is linked via concepts/link-time seams, never virtual dispatch or shared-code `#ifdef`. `stm32` remains static-allocation FreeRTOS; `desktop` is independently runnable for SIL. Encoder/tilt tracking, power-button/shutdown, ROM update, timer PWM/DMA, and E-stop invariants are unchanged.
+- **`src/firmware/scanner/`:** `cuda_core/`, `platform/{jetson,desktop}/`, `link/`, `tests/`. `scanner-jetson` is GCC 11+ C++20 consuming prebuilt `cuda_core`; `scanner-desktop` uses `svx_cuda_core_cpuref`. Jetson hardware uses RealSense RSUSB, `/dev/spidev0.0`, and **libgpiod v1** on L4T Kernel 4.9. It owns extrinsic calibration, initial `SE(3)`, and pre-`MOTION_READY` frame rejection. `link/` is the sole non-blocking PC-link boundary and consumes `svx::api::client`.
+- **`src/firmware/scanner/cuda_core/`:** CUDA 10.2/GCC 8/C++14/`sm_53`, prebuilt for Jetson. It exposes only the session-level `extern "C"` POD C-ABI (`create` → `integrate` → `extract_mesh` → `align_and_compare` → `destroy`) with explicit destroy/free functions and keeps cropping, ICP/refinement, base closure, alignment, and tracked TSDF pooling internal. No STL crosses the ABI. `svx_cuda_core_cpuref` implements the same ABI.
+- **`src/apps/client/` (`svx_client`):** `core/`, `qt/`, `qml/`, `shaders/`, `tests/`. `core/` is Qt-free; Qt ≥ 6.5 Quick/Quick 3D stays in `qt/`/QML. It links only `svx::api::client` plus Qt and remains non-safety-critical/device-authoritative.
+- **`src/apps/simulation/` (`svx_simulation`):** Native desktop simulation plus headless world and `tests/`; launches independently built `motion-desktop` and `scanner-desktop`, connects both through `svx::api::simulation`, and optionally connects `svx_client`. It contains no firmware/client source and depends only on the two shared API contracts.
+- **`src/shared/api/client/` (`svx::api::client`) + `tests/`:** Header-only C++20, Qt/OS/allocation-free PC ↔ scanner framing (24-byte LE header, CRC-32C, versioning, lease, bounded bulk/mesh); lengths are checked before allocation.
+- **`src/shared/api/simulation/` (`svx::api::simulation`) + `tests/`:** Header-only, OS/allocation/exception-free SIL codec over `AF_UNIX SOCK_SEQPACKET`, preserving the 16-byte `"SVXS"` header and per-datagram CS-frame reply semantics.
+- **`yocto/meta-solvox/`:** All custom Yocto machine/pinmux, DTS, recipes, USB gadget, networkd, avahi, and kernel fragments. Never modify upstream layers; preserve device-only USB0/`FORCE_RECOVERY*`, `SXBR0` networking, and enabled PCIe root port 1.
 
-## 2. Hard Embedded Rules (`firmware/stm32/` & `firmware/shared/protocol/`)
+## 2. Hard Embedded Rules (`src/firmware/motion/` & `src/firmware/shared/protocol/`)
 - **Hardware Limits:** `STM32G431CBT6`/`CBU6` — **128 KB Flash, 32 KB SRAM** (including per-task static FreeRTOS stacks).
 - **Compiler Flags:** `-std=c++20 -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wdouble-promotion -Werror`.
-- **Memory (Unconditional):** No dynamic heap allocation anywhere (`new`, `malloc`, `pvPortMalloc`, `std::vector`, `std::string`, `std::function`, etc.—not even during initialization). Use static FreeRTOS primitives (`xTaskCreateStatic`, `xQueueCreateStatic`) in `src/osal/`, `etl::` (Embedded Template Library), or fixed-size static arrays.
+- **Memory (Unconditional):** No dynamic heap allocation anywhere (`new`, `malloc`, `pvPortMalloc`, `std::vector`, `std::string`, `std::function`, etc.—not even during initialization). Use static FreeRTOS primitives (`xTaskCreateStatic`, `xQueueCreateStatic`) in `src/firmware/motion/osal/stm32/`, `etl::` (Embedded Template Library), or fixed-size static arrays.
 - **Real-Time, FreeRTOS & ISRs:** Generate `STEP` pulses via STM32 hardware timers (PWM/DMA bursts, not one CPU interrupt per step). No blocking delays, no I/O, and no non-`FromISR` FreeRTOS calls in ISRs. Respect `configMAX_SYSCALL_INTERRUPT_PRIORITY` when calling `*FromISR()` APIs; use `std::atomic` / lock-free SPSC ring buffers or FreeRTOS task notifications/queues for ISR ↔ task synchronization; reserve `volatile` strictly for MMIO hardware registers.
-- **SIL Port (`src/hal/{factory,implementation}/linux/`, `src/osal/{factory,implementation}/linux/`):** Never call FreeRTOS APIs from non-FreeRTOS pthreads; I/O threads block all signals and hand data over via SPSC/atomics + `VirtualNvic`, dispatched in `vApplicationTickHook()` using `*FromISR()` only (`osal::yieldFromIsr()` is a no-op on POSIX). Steppers use the command-rate model (no per-step POSIX timers). Keep all Linux HAL buffers static; `configMAX_SYSCALL_INTERRUPT_PRIORITY`/NVIC config lives only in the STM32 OSAL implementation.
+- **Desktop Port (`hal/desktop/`, `osal/desktop/`):** Never call FreeRTOS APIs from non-FreeRTOS pthreads; I/O threads block signals and hand data over via SPSC/atomics + `VirtualNvic`, dispatched from the tick hook with `*FromISR()` only. Use the command-rate stepper model, static buffers, and keep interrupt configuration only in `osal/stm32/`.
 - **Safety & Hardware Interfaces:** Physical E-stop cuts TMC2209 `EN` directly in hardware (`EMERGENCY_STOP` over SPI is software-only secondary protection). All motor movements must respect limit switches, hardware watchdog, periodic host heartbeat/keepalive timeout, and FreeRTOS stack overflow checks (`configCHECK_FOR_STACK_OVERFLOW`). `SPI0` + `DATA_READY` level shifting (3 Jetson→STM32 + 2 STM32→Jetson) uses `TXU0304` + a 1-channel unidirectional shifter (e.g., `SN74AXC1T45` / `TXU0101`), never auto-bidirectional `TXB0104`.
 
-## 3. Hard CUDA Rules (`firmware/jetson/cuda_core/`)
+## 3. Hard CUDA Rules (`src/firmware/scanner/cuda_core/`)
 - **Target Architecture & Compatibility:** Target Jetson Nano Maxwell **`sm_53`** (`-gencode arch=compute_53,code=sm_53`). No C++17/20 features or Volta+ warp primitives in `.cu` files or internal CUDA headers (limit: CUDA 10.2 / GCC 8 / C++14).
 - **System-Wide 4 GB Shared RAM Budget:** The Jetson Nano has **4 GB unified RAM** shared across OS, `librealsense2` buffers, TSDF `cudaMalloc` pool, Marching Cubes output, CAD search structure, and the `desktop_link` server (≤ 32 MB bounded buffers; stream, never fully buffer, meshes/CAD/export files)—and `cudaMalloc` consumes **non-swappable physical RAM**. Never allocate the TSDF volume as a dense 3D array; **Voxel Hashing (Sparse TSDF)** with a configurable `cudaMalloc` pool cap (e.g., ≤ 1.2–1.5 GB) and explicit pool tracking is mandatory (avoid uncontrolled `cudaMallocManaged` thrashing).
-- **Pipeline & ABI Ownership:** `cuda_core_api.h` exposes a session-level `extern "C"` API (`create` → `integrate` → `extract_mesh` → `align_and_compare` → `destroy`) that compiles cleanly as C11, C++14, and C++20. Pipeline must include background/turntable volume cropping before TSDF integration, watertight base closure, and CAD-to-scan alignment (coarse + ICP) before deviation heatmap calculation. Never `free()`/`delete` `cuda_core` allocations from `scanner_app`; always provide and call `svx_*_destroy()` / `svx_*_free()`.
-- **Desktop GPU SIL:** `.cu` code must not contain desktop-only `#ifdef` paths, CUDA runtime APIs newer than 10.2, or unified-memory aliasing assumptions; `jetson-cuda-sim` uses `CMAKE_CUDA_ARCHITECTURES=53-virtual` and the identical pool cap.
+- **Pipeline & ABI Ownership:** `cuda_core_api.h` exposes a session-level `extern "C"` API (`create` → `integrate` → `extract_mesh` → `align_and_compare` → `destroy`) that compiles cleanly as C11, C++14, and C++20. Pipeline must include background/turntable volume cropping before TSDF integration, watertight base closure, and CAD-to-scan alignment (coarse + ICP) before deviation heatmap calculation. Never `free()`/`delete` `cuda_core` allocations from the scanner executable; always provide and call `svx_*_destroy()` / `svx_*_free()`.
+- **Desktop GPU SIL:** `.cu` code must not contain desktop-only `#ifdef` paths, CUDA runtime APIs newer than 10.2, or unified-memory aliasing assumptions; `cuda-core-desktop` uses `CMAKE_CUDA_ARCHITECTURES=53-virtual` and the identical pool cap.
 
-## 4. Desktop Client & PC-Link Rules (`apps/desktop_client/`, `shared/desktop_api/`, `scanner_app/src/link/`)
-- Never `find_package(Qt6)` outside the `desktop` CMake branch; `desktop-host-test` must build without any Qt SDK.
+## 4. Desktop Client & PC-Link Rules (`src/apps/client/`, `src/shared/api/client/`, `src/firmware/scanner/link/`)
+- Never `find_package(Qt6)` outside the client CMake branch; protocol/headless tests must build without any Qt SDK.
 - Keep protocol logic socket-/Qt-free (`LinkSession`, `ClientSession`) so it is host-testable; sockets/`QTcpSocket` are thin adapters.
 - Reject oversized/invalid frames before allocation; validate mesh indices < vertexCount and transfer CRC before rendering.
 - `desktop_link` never blocks SPI/heartbeat or orchestration threads (bounded queues, latest-value mailboxes); client loss only releases the control lease.
@@ -38,46 +39,62 @@ The monorepo contains **2 target firmware projects** (`firmware/stm32/`, `firmwa
 
 ## 5. Mandatory Verification After Code Changes
 Run the appropriate checks from the repository root (`CMakePresets.json`) after every change before marking a task complete:
-- **STM32 / Protocol:**
+- **Orthogonal preset matrix:** configure orthogonally with `SVX_TARGET`, `SVX_MOTION_PLATFORM`, `SVX_SCANNER_PLATFORM`, and `SVX_BUILD_TESTS`. Supported named presets are:
+  - `tools`;
+  - `motion-stm32-debug`, `motion-stm32-release`;
+  - `motion-desktop-debug`, `motion-desktop-release`;
+  - `scanner-jetson-debug`, `scanner-jetson-release`;
+  - `scanner-desktop-debug`, `scanner-desktop-release`;
+  - `cuda-core-jetson`, `cuda-core-desktop`;
+  - `client-debug`, `client-release`;
+  - `simulation-debug`, `simulation-release`.
+- Build the dedicated `tools` preset first when the checker plugin is needed; consume `build/tools/tools/clang-tidy/custom-style.so` (built once), never bake the plugin into another preset.
+- **Motion / Protocol:**
   ```bash
-  cmake --build --preset stm32-host-test && ctest --preset stm32-host-test --output-on-failure
-  cmake --build --preset stm32-debug
-  cmake --build --preset stm32-sim && ctest --preset stm32-sim --output-on-failure   # FreeRTOS POSIX port SIL
+  cmake --build --preset motion-desktop-debug && ctest --preset motion-desktop-debug --output-on-failure
+  cmake --build --preset motion-desktop-release && ctest --preset motion-desktop-release --output-on-failure
+  cmake --build --preset motion-stm32-debug
+  cmake --build --preset motion-stm32-release
   ```
-- **Jetson / CUDA (3-Tier Verification Strategy):**
-  - **Tier 1 (Host automated — CPU reference + mocks):**
+- **Scanner / CUDA (3-Tier Verification Strategy):**
+  - **Tier 1 (host automated — CPU reference, mocks):**
     ```bash
-    cmake --build --preset jetson-host-test && ctest --preset jetson-host-test --output-on-failure
+    cmake --build --preset scanner-desktop-debug && ctest --preset scanner-desktop-debug --output-on-failure
+    cmake --build --preset scanner-desktop-release && ctest --preset scanner-desktop-release --output-on-failure
     ```
-  - **Tier 2 (Compile-only automated — CUDA 10.2 Docker container):** Run the `nvcc` + GCC 8 (`sm_53`, C++14) compile gate (e.g., `jetson-cuda-build` preset / Dockerized compile command) whenever `.cu` files or CUDA headers change.
+  - **Tier 2 (compile-only automated):** Run `cuda-core-jetson` using the CUDA 10.2 container with GCC 8, C++14, and `sm_53` whenever `.cu`/CUDA headers change. `scanner-jetson-debug`/`release` use GCC 11+ and consume this prebuilt artifact.
   - **Tier 3 (On-device manual):** Manual on-Jetson integration, kernel execution, and system-wide 4 GB shared RAM verification.
-- **Yocto (`firmware/jetson/yocto/`):** Run recipe/DTS syntax checks and a `bitbake` parse check whenever modifying recipes, machine/pinmux configs, or `.dts` files.
-- **Desktop / PC Link:**
+- **Yocto (`yocto/meta-solvox/`):** Run recipe/DTS syntax checks and a `bitbake` parse check whenever modifying recipes, machine/pinmux configs, or `.dts` files.
+- **Client / PC Link:**
   ```bash
-  cmake --build --preset desktop-host-test && ctest --preset desktop-host-test --output-on-failure   # headless, no Qt
-  cmake --build --preset desktop-debug && ctest --preset desktop-debug --output-on-failure           # requires Qt ≥ 6.5 (SVX_QT6_PREFIX)
-  cmake --build --preset desktop-debug --target all_qmllint && qmlformat -i <modified_qml_files>
+  cmake --build --preset client-debug && ctest --preset client-debug --output-on-failure
+  cmake --build --preset client-release && ctest --preset client-release --output-on-failure
+  cmake --build --preset client-debug --target all_qmllint && qmlformat -i <modified_qml_files>
   ```
-  `shared/desktop_api` tests also run in `jetson-host-test`.
-  - **Decoupling gate:** `grep -rEn '#include .*(cuda_core|librealsense2|spidev|gpiod|firmware/)' apps/ shared/desktop_api/` and `grep -rEn '#include <Q' firmware/` must both return nothing.
-- **SIL (`sim/`, `shared/sim_api/`, `hal/{factory,implementation}/linux`, `osal/{factory,implementation}/linux`, `scanner_app/src/platform/sim`):**
+- **Simulation / SIL:**
   ```bash
-  cmake --build --preset sim-host-test && ctest --preset sim-host-test --output-on-failure
-  cmake --build --preset sil && ctest --preset sil -L sil-e2e --output-on-failure   # GPU-/Qt-free E2E
+  cmake --build --preset simulation-debug && ctest --preset simulation-debug --output-on-failure
+  cmake --build --preset simulation-release && ctest --preset simulation-release --output-on-failure
   ```
-  `jetson-cuda-sim` (desktop GPU) and `sim-gui` are manual-only and never replace Tier 2/3. **SIL gate:** `grep -rEn 'sim_api' firmware/stm32/src/app firmware/stm32/src/hal/hal_concepts.hpp firmware/stm32/src/hal/factory/stm32 firmware/stm32/src/hal/implementation/stm32 firmware/stm32/src/osal/osal_concepts.hpp firmware/stm32/src/osal/factory/stm32 firmware/stm32/src/osal/implementation/stm32 firmware/jetson/scanner_app/src/platform/jetson apps/` and `grep -rEn '#include .*(firmware/|apps/)' sim/ shared/sim_api/` must return nothing.
+  `cuda-core-desktop` is manual desktop GPU SIL (CUDA 11.8–12.x, `53-virtual`, C++14) and never replaces Tier 2/3.
+- **Decoupling and SIL grep gates (all must return nothing):**
+  ```bash
+  grep -rEn '#include .*(cuda_core|librealsense2|spidev|gpiod|firmware/)' src/apps/client/ src/shared/api/client/
+  grep -rEn '#include <Q' src/firmware/
+  grep -rEn 'api/simulation|hal/desktop|osal/desktop' src/firmware/motion/app src/firmware/motion/hal/concepts.hpp src/firmware/motion/hal/stm32 src/firmware/motion/osal/concepts.hpp src/firmware/motion/osal/stm32 src/firmware/scanner/platform/jetson src/apps/client/
+  grep -rEn '#include .*(firmware/|apps/client/)' src/apps/simulation/ src/shared/api/simulation/
+  ```
 - **Formatting & Static Analysis (All Modified C/C++ Files):**
   - Format all modified C/C++/CUDA files (including `.cu`/`.cuh`):
     ```bash
     clang-format -i <modified_files>
     ```
-  - Run `clang-tidy` against the matching preset compile database (pass `--load=build/<preset>/tools/clang-tidy/custom-style.so` when the custom plugin is built):
-    - STM32 / Protocol: `clang-tidy -p build/stm32-host-test <modified_stm32_or_protocol_files>` (use `-p build/stm32-debug --extra-arg=--sysroot=<arm-none-eabi-sysroot>` for `firmware/stm32/src/{hal,osal}/{factory,implementation}/stm32`, and `-p build/stm32-sim` for `firmware/stm32/src/{hal,osal}/{factory,implementation}/linux`)
-    - Jetson / CUDA: `clang-tidy -p build/jetson-host-test <modified_jetson_files>` (`.cu`/`.cuh` files use `clang-format` + Tier 2 `nvcc` compile gate only—no `clang-tidy`; `cuda_core` CPU-reference targets build with `CXX_STANDARD 14`, and `scanner_app`/tests include `cuda_core/include` as `SYSTEM` so `cuda_core_api.h` is linted under `cuda_core`'s C++14 config)
-    - Desktop: `clang-tidy -p build/desktop-host-test <shared/desktop_api or apps/desktop_client/src/core files>`; `clang-tidy -p build/desktop-debug <apps/desktop_client/src/qt files>` (build first so generated headers exist).
-    - SIL: `clang-tidy -p build/sim-host-test <sim/ or shared/sim_api files>`; `clang-tidy -p build/sil <scanner_app/src/platform/sim files>`.
+  - Run `clang-tidy` against the matching compile database, passing `--load=build/tools/tools/clang-tidy/custom-style.so` when the custom plugin is used:
+    - Motion/protocol: `-p build/motion-desktop-debug`; target `stm32` files use `-p build/motion-stm32-debug --extra-arg=--sysroot=<arm-none-eabi-sysroot>`.
+    - Scanner/client/simulation: use `-p build/scanner-desktop-debug`, `-p build/scanner-jetson-debug`, `-p build/client-debug`, or `-p build/simulation-debug` as applicable; build Qt-generated headers first.
+    - `.cu`/`.cuh` use `clang-format` plus Tier 2 `nvcc` only, never `clang-tidy`.
   - Zero `clang-tidy` warnings are required (`WarningsAsErrors: "*"`). `// NOLINT` (as well as `NOLINTNEXTLINE` / `NOLINTBEGIN`) is forbidden unless it names the specific check(s) and includes a brief technical justification.
-  - `CMakePresets.json` host presets (`stm32-host-test`, `jetson-host-test`, `desktop-host-test`, `stm32-sim`, `sim-host-test`, `sil`, `jetson-cuda-sim`), `stm32-debug`, and `desktop-debug` must set `CMAKE_EXPORT_COMPILE_COMMANDS=ON` and `"binaryDir": "${sourceDir}/build/${presetName}"`.
+  - Every preset requiring analysis must set `CMAKE_EXPORT_COMPILE_COMMANDS=ON` and `"binaryDir": "${sourceDir}/build/${presetName}"`; the `tools` preset uses `build/tools`.
 
 ## 6. Git & Branching Workflow
 - `develop` is the default integration branch; `main` holds tagged production releases only.
@@ -88,5 +105,5 @@ Run the appropriate checks from the repository root (`CMakePresets.json`) after 
 ## 7. Living Architecture & Iterative Refinement (`docs/PROJECT_SPEC.md` §7–§8)
 - **Iterative, not frozen:** Architectural adjustments in any milestone are expected and encouraged whenever implementation, SIL testing, or hardware bring-up reveals a cleaner or more practical solution.
 - **Freedom inside the active module:** Classes, threading models, state machines, data structures, internal helpers, and module-local interfaces of the module being implemented may change freely; `docs/PROJECT_SPEC.md` is not a blocker. The safety, real-time, memory-budget, toolchain, and boundary invariants in §1–§5 and PROJECT_SPEC §8.2 must hold, and all §5 verification gates must still pass. If a §3–§6 description becomes inaccurate, update it in the same PR (at the latest in the milestone-closing PR).
-- **Controlled evolution of cross-module contracts:** `firmware/shared/protocol/`, `shared/desktop_api/`, `shared/sim_api/`, the `svx_*` C-ABI, PCB pinouts, and system-level decisions may be revised in later milestones. Every such change updates `docs/PROJECT_SPEC.md` (plus `docs/protocol_spec.md` / `docs/desktop_api_spec.md` where applicable) **in the same PR**, bumps the contract version (`PROTOCOL_VERSION`, `API_VERSION_MAJOR.MINOR`, `sim_api` version, `svx` ABI version, PCB revision), updates both sides + tests (or lands contract-first), and adds a PROJECT_SPEC §8.4 change-log entry.
+- **Controlled evolution of cross-module contracts:** `src/firmware/shared/protocol/`, `src/shared/api/client/`, `src/shared/api/simulation/`, the `svx_*` C-ABI, PCB pinouts, and system-level decisions may be revised in later milestones. Every such change updates `docs/PROJECT_SPEC.md` (plus `docs/protocol_spec.md` / `docs/desktop_api_spec.md` where applicable) **in the same PR**, bumps the contract version (`PROTOCOL_VERSION`, `API_VERSION_MAJOR.MINOR`, simulation API version, `svx` ABI version, PCB revision), updates both sides + tests (or lands contract-first), and adds a PROJECT_SPEC §8.4 change-log entry.
 - **Milestones:** Work maps to the 11-milestone roadmap (PROJECT_SPEC §7). A milestone closes only when every exit criterion is shown by a named CI job / `ctest` label or a recorded measurement.
