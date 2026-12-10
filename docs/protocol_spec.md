@@ -298,6 +298,9 @@ slave reply or asynchronous event. `Nop` uses `seq = 0`.
   one-outstanding-command rule never authorizes a different sequence.
   `EmergencyStop` is retried with the same sequence until acknowledged, even
   if the ordinary link-recovery path is active.
+  The 50 ms timer starts at the end of the command transfer (`CS0` rising
+  edge), and the master discards any duplicate reply whose `ack_seq` it has
+  already handled.
 * The master **shall drain with `Nop` while `DATA_READY` is high or the last
   slave frame has `PendingEvent` set**. It may not allow unrelated scheduled
   traffic to starve queued asynchronous events.

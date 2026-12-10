@@ -21,7 +21,7 @@ Milestone 2 (**"Protocol Definition: STM32 ↔ Jetson (SPI)"**) locks down the d
 * **Upstream Milestone Dependencies:** Milestone 1 (completed: `.devcontainer/`, `scripts/*.sh` & `scripts/*.py`, `CMakePresets.json` orthogonal matrix, `custom-style.so` plugin, STM32 bare-metal ELF/zero-heap gate, and `ci.yml`).
 * **Current Placeholder State (`src/firmware/shared/protocol/`):**
   * `CMakeLists.txt` defines the `svx_firmware_protocol` (`svx::firmware::protocol`) `INTERFACE` library with `cxx_std_20`.
-  * `include/protocol_placeholder.hpp` defines only `PROTOCOL_VERSION{ 1U }` and `FRAME_MTU{ 64U }`.
+  * The Milestone 1 `include/protocol_placeholder.hpp` is removed and no consumer references it.
   * `tests/test_protocol_smoke.cpp` asserts those two constants under `motion-desktop-*` and `scanner-desktop-*`.
   * `svx::firmware::protocol` is already linked by `svx_firmware_motion` (`src/firmware/motion/CMakeLists.txt`) and `svx_scanner_app` (`src/firmware/scanner/CMakeLists.txt`), and `HeaderFilterRegex` in `.clang-tidy` already covers `src/firmware/shared/protocol/.*`.
 * **Downstream Milestones Unblocked:**
@@ -47,7 +47,7 @@ Milestone 2 (**"Protocol Definition: STM32 ↔ Jetson (SPI)"**) locks down the d
 | Resource / Metric | Target Limit | Milestone 2 Design Footprint | Headroom / Margin |
 | :--- | :--- | :--- | :--- |
 | **STM32G431 Flash** (`128 KiB` = `131,072 B`) | `≤ 131,072 B` | `512 B` `.rodata` (`CRC16_TABLE`) + `~1.2–2.0 KiB` `.text` when full codec instantiated (`< 6 KiB` total M2 ELF) | **> 95% Flash free** for M4 FreeRTOS + motion + OLED |
-| **STM32G431 Static SRAM** (`32 KiB` = `32,768 B`) | `≤ 32,768 B` | **`0 B`** global `.data`/`.bss` in protocol headers; caller DMA/staging buffers in M4: `2 × 64 B` DMA + `SlaveChannel<4>` (`344 B`) = `472 B` | **> 98% SRAM free**; **0 B heap** (`malloc`/`new`/`_sbrk` forbidden) |
+| **STM32G431 Static SRAM** (`32 KiB` = `32,768 B`) | `≤ 32,768 B` | **`0 B`** global `.data`/`.bss` in protocol headers; caller DMA/staging buffers in M4: `2 × 64 B` DMA + `SlaveChannel<4>` (armed frame, one reply slot, four async slots, cached reply; ≤ `640 B`) | **> 97% SRAM free**; **0 B heap** (`malloc`/`new`/`_sbrk` forbidden) |
 | **Jetson Nano Shared RAM** (`4 GiB` total) | System-wide `≤ 4 GiB` | `64 B` TX + `64 B` RX stack buffers per transfer (`0 B` heap, `< 4 KiB` `.text`) | Negligible (`< 0.001%` of 4 GiB budget) |
 | **Wire Transfer Duration** (`64 B` = `512 bits`) | Non-blocking DMA | **`64 µs`** @ `8 MHz` SCLK (`128 µs` @ `4 MHz` SCLK); **0 per-byte CPU interrupts** (SPI Slave DMA + CS EXTI/DMA TC IRQ) | `< 1.5%` bus utilization at 10 Hz status + motion |
 | **STM32 CRC-16 + Decode/Encode CPU Time** | `< 20 µs` in task context | `62` table lookups (`~600` cycles) + bounds/LE copy ≈ **`3.5–5.0 µs`** @ `170 MHz` Cortex-M4F (runs in protocol task, never inside ISR) | `> 4×` margin; zero jitter on hardware timer PWM/DMA `STEP` bursts |
@@ -258,10 +258,10 @@ Remove `src/firmware/shared/protocol/include/protocol_placeholder.hpp` and creat
           std::size_t inLen,
           FrameDirection expectedDirection) noexcept;
 
-      [[nodiscard]] constexpr NackReason toNackReason(DecodeError error) noexcept;
+      [[nodiscard]] constexpr std::optional<NackReason> toNackReason(DecodeError error) noexcept;
   } // namespace svx::firmware::protocol
   ```
-* `include/svx/firmware/protocol/slave_channel.hpp` — Zero-heap `SlaveChannel<std::size_t AsyncQueueCapacity = 4U>` state machine modeling exact next-transfer SPI Slave TX staging:
+* `include/svx/firmware/protocol/slave_staging.hpp` — Zero-heap `SlaveChannel<std::size_t AsyncQueueCapacity = 4U>` state machine modeling exact next-transfer SPI Slave TX staging:
   * Pre-populates `Idle` at construction (`dataReady() == false`).
   * `enqueueAsync(const TMessage& msg)` encodes an asynchronous Slave event (`MotionReady`, `UiEvent`, `ShutdownReq`, or unsolicited `StatusResp`) into a fixed static ring buffer; if `Idle` is currently armed, promotes it immediately into the active TX slot and sets `dataReady() == true`.
   * `stageCommandReply(std::uint16_t ackSeq, const TMessage& reply)` stages the immediate reply to the Master's command (`HandshakeResp`, `StatusResp`, `Ack`, `Nack`) so it takes precedence on transfer `N+1` while preserving any queued async events behind it (`FrameFlags::PendingEvent`).
@@ -344,10 +344,10 @@ Implement all 20 strongly typed message structs, explicit byte-by-byte payload e
 ### Step 4: Implement Next-Transfer Slave Staging Helper, Umbrella Header & CMake Update
 
 #### Objective & Rationale
-Provide the reusable zero-heap next-transfer SPI Slave staging state machine (`SlaveChannel`) and Master sequence helper, expose the clean `protocol.hpp` umbrella header, and update `src/firmware/shared/protocol/CMakeLists.txt` to export the finalized header set and remove `protocol_placeholder.hpp`.
+Provide the reusable zero-heap next-transfer SPI Slave staging state machine (`SlaveChannel`), expose the clean `protocol.hpp` umbrella header, and update `src/firmware/shared/protocol/CMakeLists.txt` to export the finalized header set and remove `protocol_placeholder.hpp`.
 
 #### Files / Artifacts to Create or Update
-* `src/firmware/shared/protocol/include/svx/firmware/protocol/slave_channel.hpp`
+* `src/firmware/shared/protocol/include/svx/firmware/protocol/slave_staging.hpp`
 * `src/firmware/shared/protocol/include/svx/firmware/protocol/protocol.hpp`
 * `src/firmware/shared/protocol/CMakeLists.txt`
 * Delete `src/firmware/shared/protocol/include/protocol_placeholder.hpp`
@@ -377,7 +377,7 @@ Guarantee that `svx::firmware::protocol` headers are actively compiled and linte
 
 #### Files / Artifacts to Create or Update
 * `src/firmware/motion/CMakeLists.txt` (link `svx::firmware::protocol` `PUBLIC` on `svx_motion_app`)
-* `src/firmware/motion/app/version.cpp` (or `src/firmware/motion/app/protocol_contract_check.cpp`: `#include <svx/firmware/protocol/protocol.hpp>` + compile-time `constexpr` encode/decode round-trip `static_assert`s exercising CRC-16, `HandshakeRespMsg`, `MotionReadyMsg`, and `SlaveChannel`)
+* `src/firmware/motion/app/protocol_contract_check.cpp`: compile-time `static_assert`s covering frame dimensions, `MotionReady`, `SlaveChannel` size/trivial-copyability, and the CRC check vector, plus only a minimal stack-safe runtime symbol.
 * `src/firmware/scanner/scanner_smoke.cpp` (include `<svx/firmware/protocol/protocol.hpp>` and verify `PROTOCOL_VERSION` / `FRAME_MTU` integration alongside `cuda_core_api.h`)
 
 #### Key Technical Details & Constraints

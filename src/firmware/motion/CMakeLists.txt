@@ -1,7 +1,11 @@
-add_library(svx_motion_app STATIC app/version.cpp)
+add_library(svx_motion_app STATIC app/protocol_contract_check.cpp app/version.cpp)
 target_include_directories(
     svx_motion_app
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}"
+)
+target_link_libraries(
+    svx_motion_app
+    PUBLIC svx::firmware::protocol
 )
 
 if(SVX_MOTION_PLATFORM STREQUAL "stm32")
@@ -22,9 +26,7 @@ if(SVX_MOTION_PLATFORM STREQUAL "stm32")
 
     add_executable(svx_firmware_motion hal/stm32/startup_stm32g431cbtx.cpp main.cpp)
     svx_apply_stm32_flags(svx_firmware_motion)
-    target_link_libraries(
-        svx_firmware_motion PRIVATE svx_motion_app svx_motion_hal svx_motion_osal svx::firmware::protocol
-    )
+    target_link_libraries(svx_firmware_motion PRIVATE svx_motion_app svx_motion_hal svx_motion_osal)
     target_include_directories(
         svx_firmware_motion PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/hal/stm32"
                                     "${CMAKE_CURRENT_SOURCE_DIR}/osal/stm32"
@@ -70,9 +72,7 @@ else()
 
     add_executable(svx_firmware_motion main.cpp)
     svx_apply_host_cxx20_flags(svx_firmware_motion)
-    target_link_libraries(
-        svx_firmware_motion PRIVATE svx_motion_app svx_motion_hal svx_motion_osal svx::firmware::protocol
-    )
+    target_link_libraries(svx_firmware_motion PRIVATE svx_motion_app svx_motion_hal svx_motion_osal)
     target_include_directories(
         svx_firmware_motion PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/hal/desktop"
                                     "${CMAKE_CURRENT_SOURCE_DIR}/osal/desktop"

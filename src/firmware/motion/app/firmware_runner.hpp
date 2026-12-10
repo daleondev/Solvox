@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/protocol_contract_check.hpp"
 #include "app/version.hpp"
 #include "hal/concepts.hpp"
 #include "osal/concepts.hpp"
@@ -32,6 +33,9 @@ namespace svx::stm32::app
         {
             m_hal->system().initSystem();
             m_bootVersion = version();
+            if (!protocolContractCheck()) {
+                return;
+            }
             m_osal->scheduler().start();
             m_hal->system().idleWait();
         }
