@@ -1,7 +1,7 @@
 #pragma once
 
+#include "Stm32SystemHal.hpp"
 #include "hal/concepts.hpp"
-#include "stm32_system_hal.hpp"
 
 #include <type_traits>
 

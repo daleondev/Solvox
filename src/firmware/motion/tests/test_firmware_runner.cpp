@@ -1,4 +1,4 @@
-#include "app/firmware_runner.hpp"
+#include "app/FirmwareRunner.hpp"
 
 #include <gtest/gtest.h>
 

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "desktop_system_hal.hpp"
+#include "DesktopSystemHal.hpp"
 #include "hal/concepts.hpp"
 
 #include <type_traits>

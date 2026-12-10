@@ -1,6 +1,6 @@
 #pragma once
 
-#include "desktop_scheduler.hpp"
+#include "DesktopScheduler.hpp"
 #include "osal/concepts.hpp"
 
 #include <type_traits>

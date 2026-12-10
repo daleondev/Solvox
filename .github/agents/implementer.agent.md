@@ -10,6 +10,8 @@ You are the Embedded & CUDA implementer for **Solvox**.
 Adhere strictly to `.github/copilot-instructions.md` and the provided architecture plan.
 
 ## Workflow
+**C++ File Naming:** C++ files centered around a single class/struct use PascalCase matching the class name (e.g., `SlaveStaging.hpp`, `FirmwareRunner.hpp`); utility, collection, free-function, umbrella, entrypoint, and test files use `snake_case` (e.g., `crc16.hpp`, `codec.hpp`, `main.cpp`, `test_*.cpp`).
+
 1. **Clean, Deterministic Code:**
    - In `src/firmware/motion/` and `src/firmware/shared/protocol/`: zero heap; static FreeRTOS primitives only in `osal/stm32/`; no implementation/FreeRTOS/POSIX/simulation API headers in `app/`; select `hal/{stm32,desktop}/` and `osal/{stm32,desktop}/` only through `concepts.hpp` + link-time seams (never virtual dispatch or shared-code `#ifdef`); no exceptions/RTTI; hardware timer PWM/DMA `STEP`; no blocking or non-`FromISR` calls in ISRs; atomic/SPSC synchronization; `volatile` only for MMIO; encoder + tilt tracking; explicit LE frames/next-transfer replies; hardware E-stop.
    - In `src/firmware/scanner/cuda_core/`: CUDA 10.2/GCC 8/C++14/`sm_53` only; session-level `extern "C"` C-ABI, explicit destroy functions, tracked pool within 4 GB (TSDF 1.2–1.5 GB), cropping, closure, alignment, and CUDA checks on every call. Prebuild for `scanner-jetson`; provide ABI-identical `svx_cuda_core_cpuref`.

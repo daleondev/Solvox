@@ -1,4 +1,4 @@
-#include "desktop_scheduler.hpp"
+#include "DesktopScheduler.hpp"
 
 namespace svx::stm32::osal
 {

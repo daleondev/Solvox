@@ -1,7 +1,7 @@
 #pragma once
 
+#include "Stm32Scheduler.hpp"
 #include "osal/concepts.hpp"
-#include "stm32_scheduler.hpp"
 
 #include <type_traits>
 

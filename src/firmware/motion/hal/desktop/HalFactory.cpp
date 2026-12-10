@@ -1,4 +1,4 @@
-#include "hal_factory.hpp"
+#include "HalFactory.hpp"
 
 namespace svx::stm32::hal
 {

@@ -38,6 +38,8 @@ The monorepo uses a unified **`src/` tree** plus top-level **`yocto/`**. Cross-d
 - Trust class is derived from the accepted socket's local address (`--trust-cidr`), never from sim-specific flags; the client's `--endpoint` override is generic.
 
 ## 5. Mandatory Verification After Code Changes
+**C++ File Naming:** C++ files centered around a single class/struct use **PascalCase matching the class name** (e.g., `SlaveStaging.hpp`, `FirmwareRunner.hpp`); utility, collection, free-function, umbrella, entrypoint, and test files use **`snake_case`** (e.g., `crc16.hpp`, `codec.hpp`, `main.cpp`, `test_*.cpp`).
+
 Run the appropriate checks from the repository root (`CMakePresets.json`) after every change before marking a task complete:
 - **Orthogonal preset matrix:** configure orthogonally with `SVX_TARGET`, `SVX_MOTION_PLATFORM`, `SVX_SCANNER_PLATFORM`, and `SVX_BUILD_TESTS`. Supported named presets are:
   - `tools`;
