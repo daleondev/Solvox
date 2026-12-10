@@ -151,7 +151,10 @@ if(NOT LLVM_ENABLE_RTTI)
     target_compile_options(custom-style PRIVATE -fno-rtti)
 endif()
 
-target_compile_features(custom-style PRIVATE cxx_std_20)
+target_compile_features(
+    custom-style
+    PRIVATE cxx_std_20
+)
 
 target_include_directories(
     custom-style SYSTEM
