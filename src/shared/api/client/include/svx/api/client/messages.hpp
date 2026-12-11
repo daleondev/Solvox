@@ -957,8 +957,8 @@ namespace svx::api::client
     }
 
     SVX_ENCODE_BEGIN(BulkEnd)
-    SVX_ENCODE_END(writer.u32(message.transferId) && writer.u64(message.totalBytes) &&
-                   writer.u32(message.totalCrc32c))
+    SVX_ENCODE_END(message.transferId != 0U && writer.u32(message.transferId) &&
+                   writer.u64(message.totalBytes) && writer.u32(message.totalCrc32c))
     SVX_DECODE_BEGIN(BulkEnd)
     SVX_DECODE_END(reader.u32(message.transferId) && reader.u64(message.totalBytes) &&
                    reader.u32(message.totalCrc32c) && message.transferId != 0U)
