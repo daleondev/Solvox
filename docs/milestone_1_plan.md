@@ -27,7 +27,7 @@ Milestone 1 (**"Foundation & Tooling"**) establishes the reproducible build, sta
   * Release branch policy workflow: `.github/workflows/branch-policy.yml` (`enforce-release-to-main` on PRs targeting `main`).
   * Governance & specs: `docs/PROJECT_SPEC.md`, `docs/jetson_bringup.md`, `.github/copilot-instructions.md`, `.github/skills/solvox-gitflow/SKILL.md`, and `.github/agents/*.agent.md`.
 
-### 1.3 Explicitly Out of Scope (Deferred to M2–M11)
+### 1.3 Explicitly Out of Scope (Deferred to M2–M12)
 * **M2:** `docs/protocol_spec.md` and real Jetson ↔ STM32 framing in `src/firmware/shared/protocol/` (`svx::firmware::protocol`).
 * **M3:** `docs/desktop_api_spec.md` and real PC ↔ Jetson codec in `src/shared/api/client/` (`svx::api::client`).
 * **M4:** FreeRTOS integration in `src/firmware/motion/osal/stm32/`, LL drivers in `hal/stm32/`, planner in `app/`, desktop SIL backend, and `motion-desktop-*` verification.
@@ -35,7 +35,9 @@ Milestone 1 (**"Foundation & Tooling"**) establishes the reproducible build, sta
 * **M7:** `src/apps/simulation/`, `src/shared/api/simulation/`, RealSense/libgpiod scanner platform, `desktop_link`, and independently launched SIL processes.
 * **M8:** Qt 6 client in `src/apps/client/{qt,qml,shaders}/`, `tools/mock_device/`, and `client-*` workflows.
 * **M9:** Yocto Kirkstone + `meta-tegra` BSP in `yocto/meta-solvox/`, USB0 ConfigFS Ethernet gadget, and Tier 3 on-device RAM/GPU tests.
-* **M10 & M11:** Custom 4-layer KiCad carrier PCB (`hardware/`), direct `PCIE0` Gen2 x4 re-verification on the custom carrier (already baseline-proven on Turing Pi 2 in `docs/jetson_bringup.md` §3—**not repeated in M1**), mechanical rig, calibration, and `v1.0.0` release packaging.
+* **M10:** Custom 4-layer KiCad carrier PCB (`hardware/`), electrical bring-up, and direct `PCIE0` Gen2 x4 re-verification on the custom carrier (already baseline-proven on Turing Pi 2 in `docs/jetson_bringup.md` §3—**not repeated in M1**).
+* **M11:** 3D-printed mechanical construction & rig assembly (`mechanical/`).
+* **M12:** Complete system integration, calibration, and `v1.0.0` release packaging.
 
 ### 1.4 Living Architecture & Spec Impact Classification (`docs/PROJECT_SPEC.md` §8)
 * **Classification:** All Milestone 1 deliverables are **foundational tooling and module-internal skeleton scaffolding** implementing `docs/PROJECT_SPEC.md` §3, §5, §6, and §7 as written, plus hardware verification check-offs in `docs/jetson_bringup.md` §4.
