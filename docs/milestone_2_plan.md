@@ -28,12 +28,13 @@ Milestone 2 (**"Protocol Definition: STM32 ↔ Jetson (SPI)"**) locks down the d
   * **Milestone 4:** STM32G431 motion firmware (`src/firmware/motion/app/` protocol handler, `hal/stm32/` SPI Slave DMA + `DATA_READY` GPIO, `hal/desktop/` SIL `spi0.sock`/`drdy.sock`).
   * **Milestone 7:** Scanner application (`src/firmware/scanner/` `ISpiLink` / `IMotionController`, `SpidevLink` over `/dev/spidev0.0` + `libgpiod` v1, `DesktopSpiLink` over `svx::api::simulation`).
 
-### 1.3 Explicitly Out of Scope (Deferred to M3–M11)
+### 1.3 Explicitly Out of Scope (Deferred to M3–M12)
 * **M3:** PC ↔ Jetson TCP framing (`docs/desktop_api_spec.md`, `src/shared/api/client/`).
 * **M4:** STM32 SPI DMA LL driver, FreeRTOS tasks/queues, S-curve motion planner, hardware watchdog, OLED pixel rendering, and `svx::api::simulation` `spi0.sock`/`drdy.sock` transport.
 * **M5 & M6:** `cuda_core_api.h` session C-ABI and Maxwell `sm_53` CUDA TSDF/ICP kernels.
 * **M7:** Linux `/dev/spidev0.0` `ioctl(SPI_IOC_MESSAGE(1))` wrapper, `libgpiod` v1 `gpiod_line_request_rising_edge_events()` integration, and scanner master state machine.
-* **M9 & M10:** Yocto `SPI0`/`DATA_READY` pinmux/DTS and carrier PCB `TXU0304` + 1-channel unidirectional level-shifter schematic/layout.
+* **M9 & M10:** Yocto `SPI0`/`DATA_READY` pinmux/DTS and carrier PCB `TXU0304` + 1-channel unidirectional level-shifter schematic/layout (`M10` Custom Carrier PCB & Electrical Bring-up).
+* **M11 & M12:** 3D-printed mechanical construction & rig assembly (`M11`) and complete system integration, calibration, and `v1.0.0` release (`M12`).
 
 ### 1.4 Domain Boundaries, Resource Budgets & Real-Time Timing Analysis
 
@@ -501,7 +502,7 @@ Run the complete CI gate sequence inside `solvox-devcontainer:m1` exactly as `.g
 | **Step 1** (`docs/protocol_spec.md`) | None (M1 complete) | **Milestone 3** (`desktop_api_spec.md` / `svx::api::client`) & **Milestone 5** (`cuda_core_api.h`) | Contract-first; must stabilize before Steps 3–6 |
 | **Steps 2–4** (`svx::firmware::protocol` headers + CMake) | Step 1 | Independent of `src/shared/api/client/` and `cuda_core/` | Single-writer contract implementation (`feature/m2-spi-protocol`) |
 | **Step 5** (`motion` & `scanner` compile consumers) | Step 4 | **Step 6** (disjoint files: `motion/app` + `scanner` vs `protocol/tests`) | Included in same PR as Steps 2–4 so CI compiles STM32 + host together |
-| **Step 6** (`src/firmware/shared/protocol/tests/*`) | Step 4 | **Step 5** (`Host-Tester` can author tests in parallel with consumer wiring) | Included in same PR (or immediate test PR before milestone close) |
+| **Step 6** (`src/firmware/shared/protocol/tests/*`) | Step 4 | **Step 5** (`Software Tester` can author tests in parallel with consumer wiring) | Included in same PR (or immediate test PR before milestone close) |
 | **Step 7** (Full verification & `PROJECT_SPEC.md` §8.4) | Steps 1–6 | — | Final gate before merging PR into `develop` |
 
 ---
