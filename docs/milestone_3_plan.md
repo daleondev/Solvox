@@ -21,7 +21,7 @@ Milestone 3 (**"Protocol Definition: PC ↔ Jetson (TCP Contract)"**) locks down
   * `CMakeLists.txt` defines `svx_api_client` (`svx::api::client`) as a C++20 `INTERFACE` library exposing `include/desktop_api_placeholder.hpp` (`API_VERSION_MAJOR = 0U`, `API_VERSION_MINOR = 1U`).
   * `tests/CMakeLists.txt` + `tests/test_client_api_smoke.cpp` register the placeholder `client-api-smoke` test.
 * **Explicitly Out of Scope (Deferred):**
-  * **M7 (`src/firmware/scanner/`):** Non-blocking POSIX TCP listener on `:47800`, `SO_SNDBUF` tuning, NVMe `.stl`/`.obj`/`.step` file sink, pairing secret persistence, and STM32 OLED pairing prompt relay.
+  * **M7 (`src/firmware/scanner/`):** Non-blocking POSIX TCP listener on `:47800`, `SO_SNDBUF` tuning, NVMe STL CAD uploads plus STL/OBJ/PLY export sinks, pairing secret persistence, and STM32 OLED pairing prompt relay.
   * **M8 (`src/apps/client/`):** `QTcpSocket` worker thread, client-side vertex normal computation, and Qt Quick 3D viewport/QML UI.
   * **Transport TLS / PKI:** Out of scope for v1 (`:47800` runs over direct `USB0` or a trusted workshop/lab LAN, never internet-exposed).
 * **Cross-Pillar Handoff Check (`docs/PROJECT_SPEC.md` §4.5, §8.3):** Pure Software Pillar contract. Zero changes to `hardware/contracts/pinout_contract.md`, `hardware/exports/carrier_pcb.step`, or `mechanical/contracts/kinematics_contract.json`; no Hardware/Construction Lead or human-PM cross-pillar coordination is required.
@@ -31,9 +31,9 @@ Milestone 3 (**"Protocol Definition: PC ↔ Jetson (TCP Contract)"**) locks down
 | Resource / Parameter | Contract Limit | Milestone 3 Enforcement Mechanism |
 | :--- | :--- | :--- |
 | **Core Codec & `FrameReader` Heap** | **`0 B`** internal dynamic allocation | `FrameReader` operates over a caller-supplied `std::span<std::byte>` scratch buffer; verified via `operator new` counting tests |
-| **Jetson `desktop_link` RAM Cap** | **`≤ 32 MiB`** total (`4 GiB` shared system budget; TSDF ≤ 1.2–1.5 GiB) | Per-type header cap check rejects oversized frames at byte 24; bulk chunks capped at `256 KiB` (`SO_SNDBUF = 256 KiB`) |
+| **Jetson `desktop_link` RAM Cap** | **`≤ 32 MiB`** total, **≤ 4 TCP sessions** (`4 GiB` shared system budget; TSDF ≤ 1.2–1.5 GiB) | Per-connection state permits one upload + one download; per-type caps reject at byte 24; chunks capped at `256 KiB` (`SO_SNDBUF = 256 KiB`) |
 | **Control Payload Cap** | **`≤ 64 KiB`** (`65,536 B`), tighter per-message caps | `maxPayloadBytes(MessageType)` enforced before buffering payload bytes |
-| **Bulk Chunk & Upload Caps** | Chunk **`≤ 256 KiB`**; CAD upload **`≤ 100 MiB`** (streamed to NVMe) | `BulkBegin.totalBytes` validated against kind cap (`100 MiB` CAD; bounded mesh/export sizes) |
+| **Bulk Chunk & Transfer Caps** | Chunk **`≤ 256 KiB`**; STL CAD upload **`≤ 100 MiB`**; export download **`≤ 256 MiB`** (streamed) | `BulkBegin.totalBytes` validated against kind cap; mesh total must equal its exact descriptor-derived formula |
 | **Mesh Geometry Caps** | **`≤ 2,000,000` vertices**, **`≤ 4,000,000` triangles** | `MeshDescriptor` & `MeshStreamValidator` enforce counts and every triangle index `< vertexCount` |
 | **Keepalive & Lease Timeout** | `1 Hz` `Ping`/`Pong`; **`5,000 ms`** session/lease drop | Constants `PING_INTERVAL_MS = 1000`, `SESSION_TIMEOUT_MS = 5000`; client loss never halts STM32 SPI heartbeat |
 
@@ -46,29 +46,33 @@ Milestone 3 (**"Protocol Definition: PC ↔ Jetson (TCP Contract)"**) locks down
 ## 2. Wire & Library Contract Summary (`svx::api::client` v1.0)
 
 ### 2.1 Transport, 24-Byte Little-Endian Header & CRC-32C
-* **TCP Endpoint:** Default port `DEFAULT_TCP_PORT = 47800U`. Every frame consists of a fixed **24-byte LE header** followed by `0 .. payloadLength` payload bytes. Any framing error (bad magic, unsupported `headerVersion`, non-zero `reserved`, `payloadLength > maxPayloadBytes(type)`, or `payloadCrc32c` mismatch) immediately terminates the TCP connection.
+* **TCP Endpoint:** Default port `DEFAULT_TCP_PORT = 47800U`. Every frame consists of a fixed **24-byte LE header** followed by `0 .. payloadLen` payload bytes. Framing and payload errors follow the normative §10 action table in `docs/desktop_api_spec.md`; in particular `flags` must be zero.
 
 ```text
-Offset:  0..3 (4B)       4..5 (u16)      6..7 (u16)    8..11 (u32)   12..15 (u32)    16..19 (u32)     20..21 (u16)  22..23 (u16)
-       +---------------+---------------+-------------+-------------+---------------+----------------+-------------+------------+
-       | magic "SVXD"  | headerVersion |    type     |  requestId  | payloadLength | payloadCrc32c  |    flags    |  reserved  |
-       | 0x53,56,58,44 |     (1U)      | MessageType |  (LE u32)   |   (LE u32)    | Castagnoli LE  | HeaderFlags |  (0x0000)  |
-       +---------------+---------------+-------------+-------------+---------------+----------------+-------------+------------+
+Offset: 0..3 (4B)      4..5 (u16)     6..7 (u16)    8..9 (u16)  10..11 (u16)
+       +--------------+---------------+-------------+------------+--------------+
+       | magic "SVXD" | versionMajor  | versionMinor| msgType    | flags (=0)  |
+       +--------------+---------------+-------------+------------+--------------+
+       12..15 (u32)   16..19 (u32)   20..23 (u32)
+       +--------------+--------------+----------------+
+       | payloadLen   | seq          | crc32c payload |
+       +--------------+--------------+----------------+
 ```
 
-* **CRC-32C (Castagnoli):** Polynomial `0x1EDC6F41` (bit-reflected `0x82F63B78`), `init = 0xFFFFFFFFU`, `refIn = true`, `refOut = true`, `xorOut = 0xFFFFFFFFU`. Empty payload (`payloadLength == 0`) yields `0x00000000U`; ASCII `"123456789"` yields **`0xE3069283U`**.
+* **CRC-32C (Castagnoli):** Polynomial `0x1EDC6F41` (bit-reflected `0x82F63B78`), `init = 0xFFFFFFFFU`, `refIn = true`, `refOut = true`, `xorOut = 0xFFFFFFFFU`. Empty payload (`payloadLen == 0`) yields `0x00000000U`; ASCII `"123456789"` yields **`0xE3069283U`**.
 * **Version Negotiation (`API_VERSION_MAJOR = 1U`, `API_VERSION_MINOR = 0U`):**
-  * `Hello` / `HelloAck` exchange `apiMajor` and `apiMinor`.
-  * `apiMajor != 1U` → peer replies `Nack(NackCode::Incompatible)` and closes the socket.
-  * Minor versions are **additive**: unknown `MessageType` with `payloadLength <= MAX_CONTROL_PAYLOAD_BYTES` (`64 KiB`) and valid CRC-32C stays framed cleanly and triggers `Nack(NackCode::Unsupported)` (referencing `requestId`) without dropping the connection; known message decoders ignore trailing bytes beyond the v1.0 wire struct size.
+  * Every frame carries `versionMajor`/`versionMinor`; the `Hello` payload has no duplicate version fields.
+  * `versionMajor != 1U` → reply `Nack(NackReason::Incompatible)` and close the socket, except never reply to an incoming `Nack`.
+  * Minor versions are **additive**: unknown `msgType` with `payloadLen <= MAX_CONTROL_PAYLOAD_BYTES` (`64 KiB`) and valid CRC-32C triggers `Nack(NackReason::Unsupported)` (referencing `seq`) without dropping the connection; known message decoders ignore trailing bytes beyond the v1.0 wire fields.
 
 ### 2.2 Trust Model, Pairing, Lease & Message Catalogue
 * **Authentication & Session Roles:**
-  * `USB0` (`sxbr0`) peers receive `HelloAck{authRequired = false}` and are authenticated immediately as `ClientRole::Observer`.
+  * Trust is derived from the accepted socket's **local address** by longest-prefix `--trust-cidr` match (`192.168.55.0/24=usb` in production; `127.0.0.1/32=usb`, `127.0.0.2/32=lan` in SIL; unmatched LAN).
+  * USB peers receive `HelloAck{authRequired = false}` and are authenticated immediately as `ClientRole::Observer`.
   * LAN peers receive `HelloAck{authRequired = true, authNonce = 16 random bytes}`:
-    * **First-time pairing:** Client sends `PairingRequest{clientName}`; after physical operator confirmation via STM32 rotary/button + OLED prompt, scanner replies `PairingResult{approved = true, pairingSecret = 16 bytes}` (128-bit secret, issued only on physical confirmation).
-    * **Subsequent connections:** Client sends `AuthResponse{clientNonce[16], hmacSha256[32]}` where `hmacSha256 = HMAC-SHA256(pairingSecret, "SVXD-AUTH-v1" || serverAuthNonce || clientNonce || clientMajorLE || clientMinorLE || serverMajorLE || serverMinorLE)`. Secret is never re-transmitted or replayable.
-  * **Exclusive Control Lease:** At most one authenticated session holds `ClientRole::Controller` via `AcquireControl` / `ReleaseControl`; other sessions remain `Observer` (receive telemetry/previews/results; control commands return `Nack(NackCode::LeaseRequired)` or `Nack(NackCode::LeaseHeld)`).
+    * **First-time pairing:** Client sends `PairingRequest{clientName}`; after physical operator confirmation via STM32 rotary/button + OLED prompt, scanner rotates its single device-wide pairing secret and replies `PairingResult{approved = true, pairingSecret = 16 bytes}`. The secret is cleartext only in this trusted-LAN message and the current connection transitions directly to `Authenticated/Observer`.
+    * **Subsequent connections:** Client sends `AuthResponse{clientNonce[16], hmacSha256[32]}` where `hmacSha256 = HMAC-SHA256(pairingSecret, "SVXD-AUTH-v1" || serverAuthNonce || clientNonce || clientVersionMajorLE || clientVersionMinorLE || serverVersionMajorLE || serverVersionMinorLE)`. Failed auth sends `AuthResult(authenticated=0)` and permits at most three attempts; the third result is sent before close.
+  * **Exclusive Control Lease:** At most one authenticated session holds `ClientRole::Controller` via `AcquireControl` / `ReleaseControl`; other sessions remain `Observer` (receive telemetry/previews/results; control commands return `Nack(NackReason::LeaseRequired)` or `Nack(NackReason::LeaseHeld)`).
 
 | Category | ID Range | Messages & Per-Type Payload Caps |
 | :--- | :--- | :--- |
@@ -77,10 +81,11 @@ Offset:  0..3 (4B)       4..5 (u16)      6..7 (u16)    8..11 (u32)   12..15 (u32
 | **Device → PC Telemetry** | `0x0030–0x003F` | `Status` (`128 B`), `PreviewFrame` (JPEG header + bytes, **`≤ 256 KiB`**), `Event` (`128 B`), `ScanResult` (`64 B`), `CompareResult(CompareStats)` (`96 B`), `CadUploadResult` (`64 B`) |
 | **Bounded Bulk Stream** | `0x0040–0x004F` | `BulkBegin` (`128 B`, declares `transferId`, `BulkKind`, `totalBytes`, metadata), `BulkChunk` (`16 B` chunk header + data, **`≤ 256 KiB`** total payload), `BulkEnd` (`16 B`: `transferId`, `totalBytes`, `totalCrc32c`), `BulkCancel` (`16 B`: `transferId`, `reason`) |
 
-* **`NackCode` Enum (`u16`):** `Incompatible`, `Unsupported`, `Unauthorized`, `LeaseRequired`, `LeaseHeld`, `InvalidPayload`, `InvalidState`, `Busy`, `ResourceLimit`, `TransferCrcMismatch`, `NotFound`.
+* **`NackReason` Enum (`u16`):** `Incompatible`, `Unsupported`, `Unauthorized`, `LeaseRequired`, `LeaseHeld`, `InvalidPayload`, `InvalidState`, `Busy`, `ResourceLimit`, `TransferCrcMismatch`, `NotFound`.
+  A protocol implementation must never answer an incoming `Nack` with another `Nack`.
 
 ### 2.3 Mesh & Deviation Streaming Format
-Mesh downloads stream via `BulkBegin(BulkKind::MeshStream)` → `BulkChunk`s → `BulkEnd(totalCrc32c)` containing a contiguous logical byte stream:
+Mesh downloads stream via `BulkBegin(BulkKind::MeshDownload)` → `BulkChunk`s → `BulkEnd(totalCrc32c)` containing a contiguous logical byte stream:
 1. **`MeshDescriptor` (`48 B` LE):** `meshId (u64)`, `vertexCount (u32 <= 2,000,000)`, `triangleCount (u32 <= 4,000,000)`, `attributeMask (u32: Positions | Indices | Deviation)`, `reserved (u32 = 0)`, `bboxMinMm (f32×3)`, `bboxMaxMm (f32×3)`.
 2. **Positions Section (required):** `vertexCount × 3` IEEE-754 `float32` (`x, y, z` in mm, `12 B/vertex`, max `24,000,000 B`).
 3. **Indices Section (required):** `triangleCount × 3` `uint32` (`i0, i1, i2`, `12 B/triangle`, max `48,000,000 B`; every index strictly `< vertexCount`).
@@ -121,6 +126,7 @@ inline constexpr std::uint16_t DEFAULT_TCP_PORT{47800U};
 inline constexpr std::size_t WIRE_HEADER_SIZE{24U};
 inline constexpr std::uint32_t MAX_CONTROL_PAYLOAD_BYTES{64U * 1024U};
 inline constexpr std::uint32_t MAX_BULK_CHUNK_PAYLOAD_BYTES{256U * 1024U};
+inline constexpr std::uint64_t MAX_EXPORT_DOWNLOAD_BYTES{256ULL * 1024U * 1024U};
 inline constexpr std::uint32_t MAX_MESH_VERTICES{2'000'000U};
 inline constexpr std::uint32_t MAX_MESH_TRIANGLES{4'000'000U};
 
@@ -130,8 +136,8 @@ inline constexpr std::uint32_t MAX_MESH_TRIANGLES{4'000'000U};
     const FrameHeader& hdr, std::size_t maxBufferPayloadBytes = MAX_BULK_CHUNK_PAYLOAD_BYTES) noexcept;
 
 template <MessagePayload Msg>
-[[nodiscard]] EncodeResult encodeFrame(const Msg& msg, std::uint32_t requestId,
-                                       HeaderFlags flags, std::span<std::byte> out) noexcept;
+[[nodiscard]] EncodeResult encodeFrame(const Msg& msg, std::uint32_t seq,
+                                       std::span<std::byte> out) noexcept;
 
 class FrameReader final {
 public:
@@ -151,7 +157,7 @@ public:
 2. Update `docs/PROJECT_SPEC.md` §4.3 (if any minor message/enum names are tightened for parity) and add the M3 entry to **§8.4 Architecture Change Log**.
 
 ### Step 2 — Foundational Primitives (`types.hpp`, `wire.hpp`, `crc32c.hpp`, `auth.hpp`) (`Software Developer`)
-1. Implement `types.hpp` with `API_VERSION_MAJOR/MINOR`, `MessageType`, `NackCode`, `HeaderFlags`, `ClientRole`, `BulkKind`, `ExportFormat`, and `constexpr maxPayloadBytes(MessageType)` (returning `MAX_CONTROL_PAYLOAD_BYTES` for unknown message IDs so minor-version unknown types can be `Nack(Unsupported)`-replied while still rejecting `> 64 KiB` frames pre-allocation).
+1. Implement `types.hpp` with `API_VERSION_MAJOR/MINOR`, `MessageType`, `NackReason`, `ClientRole`, `BulkKind`, `ExportFormat`, and `constexpr maxPayloadBytes(MessageType)` (returning `MAX_CONTROL_PAYLOAD_BYTES` for unknown message IDs so minor-version unknown types can be `Nack(Unsupported)`-replied while still rejecting `> 64 KiB` frames pre-allocation). Header `flags` is a `u16` and is always zero in v1.0.
 2. Implement `wire.hpp` with `ByteWriter`/`ByteReader`, explicit LE `u8/u16/u32/u64/i32/f32` helpers (`std::bit_cast<std::uint32_t>(float)` with `static_assert(std::numeric_limits<float>::is_iec559)`), `FrameHeader` (`WIRE_HEADER_SIZE == 24`), `encodeHeader`, `decodeHeader`, and `validateHeaderPreAlloc`.
 3. Implement `crc32c.hpp` with a `constexpr` 256-entry table and `static_assert` check `"123456789"` == `0xE3069283U`.
 4. Implement `auth.hpp` with allocation-free SHA-256, RFC 2104 `computeAuthHmac`, and constant-time `verifyAuthHmac`.
@@ -159,10 +165,11 @@ public:
 ### Step 3 — Message Catalogue & Codec (`messages.hpp`, `codec.hpp`) (`Software Developer`)
 1. Define all v1.0 message structs (`Hello`, `HelloAck`, `PairingRequest`, `PairingResult`, `AuthResponse`, `AuthResult`, `Ping`, `Pong`, `AcquireControl`, `ReleaseControl`, `StartScan`, `AbortScan`, `HomeAll`, `SetLed`, `RunCompare`, `SubscribePreview`, `CadUploadBegin`, `MeshDownloadRequest`, `ExportRequest`, `Status`, `PreviewFrameView`, `Event`, `ScanResult`, `CompareResult`, `CadUploadResult`, `ShutdownNotice`, `Nack`, `BulkBegin`, `BulkChunkView`, `BulkEnd`, `BulkCancel`, `MeshDescriptor`) with `WIRE_SIZE` constants `static_assert`-matched against `docs/desktop_api_spec.md`.
 2. Implement `codec.hpp` with `encodePayload`, `encodeFrame`, `decodePayload` (tolerating trailing additive bytes on minor-version upgrades while enforcing minimum v1.0 wire length), and version/type `evaluateIncomingFrame()` helper emitting `Nack(Incompatible)` on major mismatch and `Nack(Unsupported)` on unknown minor message IDs.
+3. Encode the transfer preconditions: client-owned upload IDs and total bytes equal the matching `CadUploadBegin`, upload chunks wait for positive `CadUploadResult(AcceptedPending)`, final `BulkEnd.totalCrc32c` equals `CadUploadBegin.sourceCrc32c`, server-owned download IDs, and one active transfer per direction per connection.
 
 ### Step 4 — Zero-Heap `FrameReader`, `MeshStreamValidator` & CMake Target (`Software Developer`)
-1. Implement `FrameReader.hpp`: accumulates the 24-byte header in an internal `std::array<std::byte, 24>`, runs `validateHeaderPreAlloc()` on byte 24 **before** touching `payloadScratch`, copies `payloadLength` bytes into `payloadScratch`, verifies `crc32c` before returning `FrameView`, and enters a latched error state on any violation.
-2. Implement `MeshStreamValidator.hpp`: incrementally validates `MeshDescriptor` (`vertexCount <= 2M`, `triangleCount <= 4M`, finite bbox, valid `attributeMask`), streams arbitrary-sized `BulkChunk` slices across section boundaries without heap allocation, verifies every triangle index `< vertexCount` and finite positions, preserves `NaN` deviations, and verifies `BulkEnd.totalCrc32c` + exact expected byte count.
+1. Implement `FrameReader.hpp`: accumulates the 24-byte header in an internal `std::array<std::byte, 24>`, runs `validateHeaderPreAlloc()` on byte 24 **before** touching `payloadScratch`, copies `payloadLen` bytes into `payloadScratch`, verifies `crc32c` before returning `FrameView`, and follows the normative §10 keep/close action.
+2. Implement `MeshStreamValidator.hpp`: incrementally validates `MeshDescriptor` (`vertexCount <= 2M`, `triangleCount <= 4M`, finite bbox, valid `attributeMask`), verifies `BulkBegin.totalBytes == 48 + 12V + 12T + (Deviation ? 4V : 0)`, streams arbitrary-sized `BulkChunk` slices across section boundaries without heap allocation, verifies every triangle index `< vertexCount` and finite positions, preserves only quiet-NaN deviations, and verifies `BulkEnd.totalCrc32c` + exact expected byte count.
 3. Add `client_api.hpp`, remove `src/shared/api/client/include/desktop_api_placeholder.hpp`, and update `src/shared/api/client/CMakeLists.txt` `INTERFACE` sources.
 
 ### Step 5 — Cross-Domain Consumer Compilation Checks (`Software Developer`)
@@ -174,8 +181,8 @@ Replace `test_client_api_smoke.cpp` in `src/shared/api/client/tests/` with four 
 2. **`test_messages_roundtrip.cpp`:** Golden wire-size `static_assert`s and round-trip encode/decode of **every** v1.0 message type (including boundary float/`NaN` values, `PreviewFrameView`, and `BulkChunkView`).
 3. **`test_frame_reader_and_limits.cpp`:**
    * Byte-wise (`1 B`/call), prime-chunk (`7 B`, `13 B`, `1024 B`), and multi-frame coalesced `FrameReader` feeding.
-   * Scoped global `operator new` / `operator new[]` allocation-counter fixture asserting **`allocCount == 0`** while feeding bad magic, bad `headerVersion`, non-zero `reserved`, `payloadLength = 0xFFFFFFFFU`, `payloadLength > maxPayloadBytes(type)`, and bad `payloadCrc32c`.
-   * Version & minor-extensibility matrix: `apiMajor = 2` → `Nack(Incompatible)`; unknown `MessageType = 0x00FE` (`<= 64 KiB`) → `Nack(Unsupported)`; known message with 8 extra trailing minor bytes decodes v1.0 fields cleanly.
+   * Scoped global `operator new` / `operator new[]` allocation-counter fixture asserting **`allocCount == 0`** while feeding bad magic, major version 2, non-zero `flags`, `payloadLen = 0xFFFFFFFFU`, `payloadLen > maxPayloadBytes(msgType)`, and bad `crc32c`.
+   * Version & minor-extensibility matrix: `versionMajor = 2` → `Nack(Incompatible)`; unknown `MessageType = 0x00FE` (`<= 64 KiB`) → `Nack(Unsupported)`; known message with 8 extra trailing minor bytes decodes v1.0 fields cleanly.
 4. **`test_mesh_and_fuzz.cpp`:**
    * Mesh boundary tests: `2,000,000` vertices / `4,000,000` triangles accepted in header validation; `2,000,001` vertices or `4,000,001` triangles rejected; triangle index `== vertexCount` or `UINT32_MAX` rejected mid-stream; `quiet_NaN` deviation preserved; `BulkEnd.totalCrc32c` mismatch rejected.
    * Deterministic PRNG stream/frame fuzzer (`≥ 250,000` mutated/random byte streams fed into `FrameReader` + `decodePayload` + `MeshStreamValidator` with allocation counter active): zero crashes, zero heap allocations, zero false CRC acceptances.
