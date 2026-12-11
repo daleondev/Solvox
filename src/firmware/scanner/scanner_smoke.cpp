@@ -1,6 +1,7 @@
 #include "scanner_smoke.hpp"
 
 #include "cuda_core_api.h"
+#include "svx/api/client/client_api.hpp"
 #include "svx/firmware/protocol/protocol.hpp"
 
 namespace svx::scanner
@@ -60,6 +61,8 @@ namespace svx::scanner
 
     int scannerSmokeValue() noexcept
     {
+        static_assert(svx::api::client::API_VERSION_MAJOR == 1U);
+        static_assert(svx::api::client::API_VERSION_MINOR == 0U);
         const svx_abi_version_t abiVersion{ svx_get_abi_version() };
         const auto marker{ platformMarker() };
         return protocolSmokeCheck(marker, abiVersion)
