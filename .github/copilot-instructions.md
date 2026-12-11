@@ -102,10 +102,11 @@ Run the appropriate checks from the repository root (`CMakePresets.json`) after 
   - Zero `clang-tidy` warnings are required (`WarningsAsErrors: "*"`). `// NOLINT` (as well as `NOLINTNEXTLINE` / `NOLINTBEGIN`) is forbidden unless it names the specific check(s) and includes a brief technical justification.
   - Every preset requiring analysis must set `CMAKE_EXPORT_COMPILE_COMMANDS=ON` and `"binaryDir": "${sourceDir}/build/${presetName}"`; the `tools` preset uses `build/tools`.
 
-## 6. Git & Branching Workflow
+## 6. Git, Branching & Issue Tracking Workflow
 - `develop` is the default integration branch; `main` holds tagged production releases only.
 - **No direct commits** to `main` or `develop` (enforced by GitHub branch rules).
-- Every new feature or fix must be developed on a dedicated branch (`feature/<name>` or `fix/<name>`) branched from `develop` and merged back into `develop` via a Pull Request.
+- Every new feature or fix must be developed on a dedicated branch (`feature/<name>` or `fix/<name>`) branched from `develop` and merged back into `develop` via a Pull Request (see `.github/skills/solvox-gitflow/SKILL.md`).
+- **Execution tracking (`solvox-github-tracking`):** `docs/PROJECT_SPEC.md` is the sole source of truth for specifications and exit criteria; GitHub Milestones (`M1`–`M12`) and Issues track live execution state only. Create work-package issues just-in-time for the active milestone, link PRs with `Closes #<id>` / `Refs #<id>`, and track cross-discipline contract handoffs with `handoff:cross-pillar` + `contract` labels.
 - Releases are cut on a `release/vX.Y.Z` branch created from `develop`, tagged (`vX.Y.Z`), and merged into `main` (and back-merged into `develop` if release fixes were added) via Pull Request. PRs into `main` are enforced by the `enforce-release-to-main` GitHub Actions required status check, which requires a `release/vX.Y.Z` head branch with a matching `vX.Y.Z` git tag pointing to the PR head commit.
 
 ## 7. Living Architecture & Iterative Refinement (`docs/PROJECT_SPEC.md` §7–§8)

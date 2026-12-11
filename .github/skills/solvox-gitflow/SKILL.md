@@ -63,7 +63,7 @@ git checkout develop && git pull --ff-only origin develop && git checkout -b fix
 
 ## 3. Pushing & Opening a PR to `develop`
 
-Push the branch with upstream tracking and open a non-draft PR targeting `develop`:
+Push the branch with upstream tracking and open a non-draft PR targeting `develop`. Every feature/fix PR that tracks an open issue must include `Closes #<id>` or `Refs #<id>`.
 
 ```bash
 git push -u origin <branch>
@@ -73,6 +73,9 @@ gh pr create \
   --title "feat(scope): short summary" \
   --body "## Summary
 - Bullet list of changes
+
+## Tracking
+- Closes #<issue-number>
 
 ## Verification
 - Build/test/lint commands executed"
